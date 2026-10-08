@@ -9,6 +9,7 @@
 #include <map>
 #include <mutex>
 #include <memory>
+#include <optional>
 #include <vector>
 #include <filesystem>
 #include <app/retrieve.hpp>
@@ -45,11 +46,44 @@ struct SharedMemoData {
   bool author_is_admin = false;
 };
 
+enum class SharedMemoChangeKind {
+  create,
+  update,
+  remove
+};
+
+enum class SharedMemoApprovalStatus {
+  pending,
+  approved,
+  rejected
+};
+
+struct SharedMemoApprovalRequest {
+  string id;
+  string client_submission_id;
+  SharedMemoChangeKind kind = SharedMemoChangeKind::create;
+  SharedMemoApprovalStatus status = SharedMemoApprovalStatus::pending;
+  string memo_id;
+  string title;
+  string body;
+  string author;
+  string submitted_at;
+  string result_memo_id;
+  bool approval_required = true;
+};
+
+struct SharedMemoApprovalResult {
+  SharedMemoApprovalRequest request;
+  bool accepted = false;
+};
+
 // グローバル変数
 inline string memo_base_path;
 inline map<string, SharedMemoData> shared_memos; // 共用メモの保存
 inline mutex shared_memo_mutex;
 inline atomic<uint64_t> shared_memo_next_id{1};
+inline vector<SharedMemoApprovalRequest> shared_memo_approval_requests;
+inline atomic<uint64_t> shared_memo_approval_next_id{1};
 
 // サポートされているデータ形式
 constexpr inline array<string_view, 2> sort_supported_formats(){
@@ -65,5 +99,21 @@ bool update_shared_memo(const string& id, const string& title, const string& bod
 bool delete_shared_memo(const string& id, bool actor_is_admin); // 共用メモの削除
 SharedMemoData get_shared_memo(const string& id); // 共用メモの取得
 vector<SharedMemoData> get_all_shared_memos(); // 全共用メモの取得
+optional<SharedMemoApprovalRequest> submit_shared_memo_change(
+    SharedMemoChangeKind kind,
+    const string& client_submission_id,
+    const string& memo_id,
+    const string& title,
+    const string& body,
+    const string& author);
+vector<SharedMemoApprovalRequest> get_pending_shared_memo_approvals();
+vector<SharedMemoApprovalRequest> get_shared_memo_requests_for_user(
+    const string& author);
+size_t count_pending_shared_memo_approvals();
+SharedMemoApprovalResult approve_shared_memo_change(const string& request_id);
+bool reject_shared_memo_change(const string& request_id);
+bool acknowledge_shared_memo_change(
+    const string& request_id,
+    const string& author);
 
 }

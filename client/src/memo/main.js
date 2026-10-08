@@ -3,6 +3,8 @@ import { installCtrlSHandler } from './runtime/shortcuts.js';
 import { initSidebarSearch } from './sidebar/search.js';
 import { loadMemos } from './sidebar/personal.js';
 import { requireAuthentication, logout as endSession, HttpError } from '../common/auth.js';
+import { startApprovalNotice } from '../common/approval-notice.js';
+import { initSharedMemoWorkspace } from './sidebar/shared.js';
 
 export async function initMemoApp() {
 	const app = document.querySelector('.memo-app');
@@ -18,6 +20,8 @@ export async function initMemoApp() {
 		return;
 	}
 	if (!principal) return;
+	const isAdmin = principal.role === 'admin';
+	startApprovalNotice(isAdmin);
 	app?.classList.remove('is-loading');
 	app?.classList.add('is-ready');
 	const status = document.getElementById('memoStatus');
@@ -26,7 +30,10 @@ export async function initMemoApp() {
 	installCtrlSHandler();
 	initSidebarSearch();
 	bindMemoControls();
-	loadMemos();
+	await Promise.all([
+		loadMemos(),
+		initSharedMemoWorkspace(principal.username, isAdmin)
+	]);
 }
 
 function bindMemoControls() {

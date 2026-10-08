@@ -12,4 +12,9 @@ crow::response shared_memo_create(const crow::request &req);
 crow::response shared_memo_update(const crow::request &req);
 crow::response shared_memo_delete(const crow::request &req);
 crow::response shared_memo_get(const crow::request &req);
+crow::response shared_memo_approval_count(const crow::request &req);
+crow::response shared_memo_approval_list(const crow::request &req);
+crow::response shared_memo_approval_decide(const crow::request &req, bool approve);
+crow::response shared_memo_user_requests(const crow::request &req);
+crow::response shared_memo_acknowledge_request(const crow::request &req);
 } // namespace MEMO

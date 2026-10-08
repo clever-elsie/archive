@@ -5,6 +5,7 @@ import {
 	requestJson,
 	HttpError
 } from '../common/auth.js';
+import { startApprovalNotice } from '../common/approval-notice.js';
 
 const RE_USERNAME = /^[A-Za-z0-9]{1,32}$/;
 const RE_PASSWORD = /^[A-Za-z0-9_-]{10,64}$/;
@@ -57,6 +58,7 @@ async function showMainContent(principal) {
 	try {
 		const permissions = await requestJson('/req/user/permissions', { method: 'GET' });
 		adminLink.toggleAttribute('hidden', !permissions?.is_admin);
+		startApprovalNotice(Boolean(permissions?.is_admin));
 	} catch {
 		adminLink.setAttribute('hidden', '');
 	}

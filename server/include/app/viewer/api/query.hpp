@@ -2,7 +2,6 @@
 
 #include <cstddef>
 #include <cstdint>
-#include <memory>
 #include <optional>
 #include <string>
 #include <string_view>
@@ -20,10 +19,21 @@ enum class SearchField : std::uint8_t {
   path
 };
 
-struct SearchExpression;
+struct SearchInstruction final {
+  enum class Kind : std::uint8_t {
+    term,
+    and_,
+    or_,
+    not_
+  };
+
+  Kind kind = Kind::term;
+  SearchField field = SearchField::any;
+  std::string value;
+};
 
 struct SearchQuery final {
-  std::shared_ptr<const SearchExpression> root;
+  std::vector<SearchInstruction> program;
 };
 
 std::optional<SearchQuery> parse_search_query(std::string_view query);

@@ -5,6 +5,11 @@ import {
 	requestJson,
 	HttpError
 } from '../common/auth.js';
+import { startApprovalNotice } from '../common/approval-notice.js';
+import {
+	fetchSharedApprovalQueue,
+	decideSharedApproval
+} from '../memo/api/memos.js';
 
 const RE_USERNAME = /^[A-Za-z0-9]{1,32}$/;
 const RE_PASSWORD = /^[A-Za-z0-9_-]{10,64}$/;
@@ -12,6 +17,7 @@ const RE_PASSWORD = /^[A-Za-z0-9_-]{10,64}$/;
 let isFirstUser = false;
 let currentPrincipal = null;
 let currentPermissions = null;
+let approvalQueueTimer = null;
 
 function byId(id) {
 	return document.getElementById(id);
@@ -72,8 +78,11 @@ async function loadPermissions() {
 	const isAdmin = Boolean(currentPermissions?.is_admin);
 	setHidden('adminSections', !isAdmin);
 	if (isAdmin) {
+		startApprovalNotice(true);
 		showMessage('adminStatus', '管理者として操作できます', 'success');
-		await loadUserList();
+		await Promise.all([loadUserList(), loadSharedMemoApprovalQueue()]);
+		if (approvalQueueTimer === null)
+			approvalQueueTimer = window.setInterval(loadSharedMemoApprovalQueue, 15000);
 	} else {
 		showMessage('adminStatus', '一般ユーザーとしてログインしています。管理者操作は表示しません。');
 	}
@@ -273,6 +282,87 @@ function appendUserText(parent, className, text) {
 	parent.appendChild(element);
 }
 
+function appendApprovalText(parent, tagName, className, text) {
+	const element = document.createElement(tagName);
+	element.className = className;
+	element.textContent = text || '';
+	parent.appendChild(element);
+	return element;
+}
+
+function approvalActionLabel(action) {
+	if (action === 'create') return '新規作成';
+	if (action === 'update') return '編集';
+	if (action === 'delete') return '削除';
+	return '変更';
+}
+
+function displaySharedMemoApprovalQueue(requests) {
+	const list = byId('sharedMemoApprovalList');
+	if (!list) return;
+	list.replaceChildren();
+	if (!requests.length) {
+		appendApprovalText(list, 'p', 'user-meta', '承認待ちの共用メモはありません');
+		return;
+	}
+	for (const request of requests) {
+		const item = document.createElement('article');
+		item.className = 'approval-item';
+		appendApprovalText(item, 'h3', '', `${approvalActionLabel(request.action)}: ${request.title || '無題'}`);
+		const meta = document.createElement('div');
+		meta.className = 'approval-meta';
+		appendApprovalText(meta, 'span', '', `申請者: ${request.author || '不明'}`);
+		appendApprovalText(meta, 'span', '', `申請日時: ${request.submitted_at ? new Date(request.submitted_at).toLocaleString('ja-JP') : '不明'}`);
+		if (request.memo_id)
+			appendApprovalText(meta, 'span', '', `対象 ID: ${request.memo_id}`);
+		item.appendChild(meta);
+		appendApprovalText(item, 'pre', 'approval-preview', request.body || (request.action === 'delete' ? 'このメモを削除します。' : '（本文なし）'));
+		const actions = document.createElement('div');
+		actions.className = 'user-actions';
+		const approveButton = document.createElement('button');
+		approveButton.type = 'button';
+		approveButton.className = 'button primary';
+		approveButton.textContent = request.action === 'delete' ? '削除を承認' : '承認';
+		approveButton.addEventListener('click', () => decideSharedMemoRequest(request, true, approveButton));
+		const rejectButton = document.createElement('button');
+		rejectButton.type = 'button';
+		rejectButton.className = 'button danger';
+		rejectButton.textContent = '却下';
+		rejectButton.addEventListener('click', () => decideSharedMemoRequest(request, false, rejectButton));
+		actions.append(approveButton, rejectButton);
+		item.appendChild(actions);
+		list.appendChild(item);
+	}
+}
+
+async function loadSharedMemoApprovalQueue() {
+	try {
+		const requests = await fetchSharedApprovalQueue();
+		displaySharedMemoApprovalQueue(Array.isArray(requests) ? requests : []);
+		showMessage('sharedMemoApprovalMessage', `${Array.isArray(requests) ? requests.length : 0} 件の承認待ちです`, 'success');
+	} catch (error) {
+		showMessage('sharedMemoApprovalMessage', error?.message || '承認キューを取得できません', 'error');
+	}
+}
+
+async function decideSharedMemoRequest(request, approve, button) {
+	const operation = approve ? '承認' : '却下';
+	if (!window.confirm(`「${request.title || '無題'}」の申請を${operation}しますか？`)) return;
+	button.disabled = true;
+	try {
+		await decideSharedApproval(request.request_id, approve);
+		showMessage(
+			'sharedMemoApprovalMessage',
+			approve ? '申請を承認しました' : '申請を却下しました',
+			'success');
+		await loadSharedMemoApprovalQueue();
+	} catch (error) {
+		showMessage('sharedMemoApprovalMessage', error?.message || `申請の${operation}に失敗しました`, 'error');
+	} finally {
+		button.disabled = false;
+	}
+}
+
 function displayUserList(users) {
 	const list = byId('userList');
 	list.replaceChildren();
@@ -335,6 +425,7 @@ byId('registerForm')?.addEventListener('submit', submitRegister);
 byId('permissionForm')?.addEventListener('submit', submitPermission);
 byId('deleteForm')?.addEventListener('submit', submitDelete);
 byId('reloadUsersButton')?.addEventListener('click', loadUserList);
+byId('reloadSharedMemoApprovals')?.addEventListener('click', loadSharedMemoApprovalQueue);
 byId('logoutButton')?.addEventListener('click', logout);
 
 window.loadUserList = loadUserList;

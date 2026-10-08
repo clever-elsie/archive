@@ -69,6 +69,15 @@
         </section>
 
         <div id="adminSections" hidden>
+            <section class="panel" id="sharedMemoApproval">
+                <div class="admin-toolbar">
+                    <h2>共用メモの承認キュー</h2>
+                    <button id="reloadSharedMemoApprovals" class="button subtle" type="button">更新</button>
+                </div>
+                <div id="sharedMemoApprovalMessage" class="message" role="status" aria-live="polite"></div>
+                <div id="sharedMemoApprovalList" class="approval-list"></div>
+            </section>
+
             <section class="panel">
                 <h2>新規ユーザー登録</h2>
                 <div id="registerMessage" class="message" role="status"></div>

@@ -1,145 +1,254 @@
-#include <string>
-#include <string_view>
-#include <vector>
-#include <cctype>
-#include <algorithm>
-#include <memory>
-#include <utility>
-#include <stdexcept>
-
 #include <app/retrieve.hpp>
 
-namespace RETRIEVE{
+#include <cctype>
+#include <memory>
+#include <string_view>
+#include <utility>
+#include <vector>
+
+namespace RETRIEVE {
 using namespace std;
 
-class parser{
-	std::unique_ptr<QueryAST> parse_term(string_view&sv){
-    if(type==token_t::kwlparen){
-      get_token(sv); // (を消費して次のトークンを取得
-      auto ptr=parse_or(sv);
-      if(!ptr) return nullptr;
-      get_token(sv); // )を消費して次のトークンを取得
-      return ptr;
-    }else if(type==token_t::kwnot){
-      get_token(sv); // !を消費して次のトークンを取得
-      auto ptr=parse_term(sv);
-      if(!ptr) return nullptr;
-      if(auto tptr=dynamic_cast<termAST*>(ptr.get()))
-        return make_unique<termAST>(std::move(*tptr),true);
-      return make_unique<termAST>(std::move(ptr),true);
-    }else if(type==token_t::term){
-      auto ptr=make_unique<termAST>(std::move(token), type==token_t::kwnot);
-      get_token(sv); // 次のトークンを取得
-      return ptr;
-    } else return nullptr;
-	}
+class Parser final {
+  enum class TokenKind {
+    term,
+    and_,
+    or_,
+    not_,
+    left_paren,
+    right_paren,
+    none,
+    invalid
+  };
 
-	std::unique_ptr<QueryAST> parse_and(string_view&sv){
-    vector<unique_ptr<QueryAST>> terms;
-    terms.emplace_back(parse_term(sv));
-    if(!terms.back()) return nullptr;
-    // 空白はAND，空白はスキップされている
-    // ORなら戻る，NOTや(はtermを呼び出す．
-    while(type==token_t::kwand || type==token_t::kwnot || type==token_t::kwlparen || type==token_t::term){
-      if(type==token_t::kwand) get_token(sv); // &を消費して次のトークンを取得
-      terms.emplace_back(parse_term(sv));
-      if(!terms.back()) return nullptr;
-    }
-    if(terms.size()==1) return move(terms.front());
-    return make_unique<andAST>(std::move(terms));
-	}
+  enum class Operator {
+    left_paren,
+    not_,
+    and_,
+    or_
+  };
 
-	std::unique_ptr<QueryAST> parse_or(string_view&sv){
-    vector<unique_ptr<QueryAST>> terms;
-    terms.emplace_back(parse_and(sv));
-    if(!terms.back()) return nullptr;
-    while(type==token_t::kwor){
-      get_token(sv); // |を消費して次のトークンを取得
-      terms.emplace_back(parse_and(sv));
-      if(!terms.back()) return nullptr;
+  struct Token {
+    TokenKind kind = TokenKind::invalid;
+    string value;
+  };
+
+public:
+  unique_ptr<QueryAST> parse_query(string_view input) {
+    next(input);
+    QueryAST query;
+    vector<Operator> operators;
+    bool expect_operand = true;
+
+    const auto reduce_top = [&]() -> bool {
+      if (operators.empty() || operators.back() == Operator::left_paren)
+        return false;
+      const Operator op = operators.back();
+      operators.pop_back();
+      QueryInstruction instruction;
+      switch (op) {
+        case Operator::not_: instruction.kind = QueryInstruction::Kind::not_; break;
+        case Operator::and_: instruction.kind = QueryInstruction::Kind::and_; break;
+        case Operator::or_: instruction.kind = QueryInstruction::Kind::or_; break;
+        case Operator::left_paren: return false;
+      }
+      query.program.push_back(std::move(instruction));
+      return true;
+    };
+
+    const auto precedence = [](Operator op) {
+      switch (op) {
+        case Operator::not_: return 3;
+        case Operator::and_: return 2;
+        case Operator::or_: return 1;
+        case Operator::left_paren: return 0;
+      }
+      return 0;
+    };
+
+    const auto push_binary = [&](Operator incoming) {
+      while (!operators.empty() &&
+             operators.back() != Operator::left_paren &&
+             precedence(operators.back()) >= precedence(incoming)) {
+        if (!reduce_top()) return false;
+      }
+      operators.push_back(incoming);
+      return true;
+    };
+
+    const auto reduce_unary = [&]() {
+      while (!operators.empty() && operators.back() == Operator::not_) {
+        if (!reduce_top()) return false;
+      }
+      return true;
+    };
+
+    while (current_.kind != TokenKind::none) {
+      if (current_.kind == TokenKind::invalid)
+        return nullptr;
+
+      if (!expect_operand && starts_operand(current_.kind)) {
+        if (!push_binary(Operator::and_)) return nullptr;
+        expect_operand = true;
+      }
+
+      switch (current_.kind) {
+        case TokenKind::term: {
+          if (!expect_operand) return nullptr;
+          QueryInstruction instruction;
+          instruction.kind = QueryInstruction::Kind::term;
+          instruction.value = std::move(current_.value);
+          query.program.push_back(std::move(instruction));
+          expect_operand = false;
+          if (!reduce_unary()) return nullptr;
+          next(input);
+          break;
+        }
+        case TokenKind::not_:
+          if (!expect_operand) return nullptr;
+          operators.push_back(Operator::not_);
+          next(input);
+          break;
+        case TokenKind::left_paren:
+          if (!expect_operand) return nullptr;
+          operators.push_back(Operator::left_paren);
+          next(input);
+          break;
+        case TokenKind::right_paren: {
+          if (expect_operand) return nullptr;
+          bool found_left_paren = false;
+          while (!operators.empty()) {
+            if (operators.back() == Operator::left_paren) {
+              operators.pop_back();
+              found_left_paren = true;
+              break;
+            }
+            if (!reduce_top()) return nullptr;
+          }
+          if (!found_left_paren) return nullptr;
+          expect_operand = false;
+          if (!reduce_unary()) return nullptr;
+          next(input);
+          break;
+        }
+        case TokenKind::and_:
+          if (expect_operand || !push_binary(Operator::and_))
+            return nullptr;
+          expect_operand = true;
+          next(input);
+          break;
+        case TokenKind::or_:
+          if (expect_operand || !push_binary(Operator::or_))
+            return nullptr;
+          expect_operand = true;
+          next(input);
+          break;
+        case TokenKind::none:
+        case TokenKind::invalid:
+          return nullptr;
+      }
     }
-    if(terms.size()==1) return move(terms.front());
-    return make_unique<orAST>(std::move(terms));
-	}
-  
-  void get_token(string_view&sv){
-    skip_whitespace(sv);
-    token.clear();
-    if(sv.empty()){
-      type=token_t::none;
-      return;
+
+    if (expect_operand || query.program.empty())
+      return nullptr;
+    while (!operators.empty()) {
+      if (operators.back() == Operator::left_paren || !reduce_top())
+        return nullptr;
     }
-    // クォーテーションされていない以下の文字列をトークンとして扱う
-    // ! ( ) & | && || AND OR NOT and or not
-    // ただしアルファベットは大文字小文字を区別する
-    // また，クォーテーションされている文字列はクォート記号を除外する
-    // クォート記号は"のみとし，クォート文字列内ではエスケープする
-    // 文字列の途中で"が出る場合は普通の文字として扱う
-    switch(sv[0]){
-      case '!':{ type=token_t::kwnot; sv.remove_prefix(1); }return;
-      case '"':{
-        size_t idx=1;
-        bool escape=false;
-        type=token_t::term;
-        for(;idx<sv.size();++idx){
-          if(escape){
-            escape=false;
-            if(sv[idx]!='"'||sv[idx]!='\\')
-              token.push_back('\\');
-            token.push_back(sv[idx]);
-          }else{
-            if(sv[idx]=='"') break;
-            else if(sv[idx]=='\\') escape=true;
-            else token.push_back(sv[idx]);
+    return make_unique<QueryAST>(std::move(query));
+  }
+
+private:
+  static bool starts_operand(TokenKind kind) {
+    return kind == TokenKind::term || kind == TokenKind::not_ ||
+           kind == TokenKind::left_paren;
+  }
+
+  static void skip_whitespace(string_view& input) {
+    while (!input.empty() &&
+           isspace(static_cast<unsigned char>(input.front()))) {
+      input.remove_prefix(1);
+    }
+  }
+
+  Token read_token(string_view& input) {
+    skip_whitespace(input);
+    if (input.empty()) return {TokenKind::none, {}};
+
+    switch (input.front()) {
+      case '!':
+        input.remove_prefix(1);
+        return {TokenKind::not_, {}};
+      case '"': {
+        input.remove_prefix(1);
+        string value;
+        bool escaped = false;
+        bool closed = false;
+        while (!input.empty()) {
+          const char character = input.front();
+          input.remove_prefix(1);
+          if (escaped) {
+            if (character != '"' && character != '\\') value.push_back('\\');
+            value.push_back(character);
+            escaped = false;
+          } else if (character == '\\') {
+            escaped = true;
+          } else if (character == '"') {
+            closed = true;
+            break;
+          } else {
+            value.push_back(character);
           }
         }
-        if(escape) token.push_back('\\');
-        sv.remove_prefix(std::min(idx,sv.size()));
-      }return;
-      case '&':{ type=token_t::kwand; sv.remove_prefix(1+(sv.size()>1&&sv[1]=='&')); }return;
-      case '(':{ type=token_t::kwlparen; sv.remove_prefix(1); }return;
-      case ')':{ type=token_t::kwrparen; sv.remove_prefix(1); }return;
-      case '|':{ type=token_t::kwor; sv.remove_prefix(1+(sv.size()>1&&sv[1]=='|')); }return;
-      default:{
-        for(size_t idx=0;idx<sv.size();++idx){
-          if(isspace(sv[idx])
-            ||sv[idx]=='!'||sv[idx]=='('||sv[idx]==')'
-            ||sv[idx]=='&'||sv[idx]=='|'
-          ) break;
-          token.push_back(sv[idx]);
-        }
-        sv.remove_prefix(token.size());
-        if(token=="AND"||token=="and") type=token_t::kwand;
-        else if(token=="OR"||token=="or") type=token_t::kwor;
-        else if(token=="NOT"||token=="not") type=token_t::kwnot;
-        else type=token_t::term;
-      }return;
+        if (escaped) value.push_back('\\');
+        if (!closed) return {TokenKind::invalid, {}};
+        return {TokenKind::term, std::move(value)};
+      }
+      case '&':
+        input.remove_prefix(1);
+        if (!input.empty() && input.front() == '&') input.remove_prefix(1);
+        return {TokenKind::and_, {}};
+      case '(':
+        input.remove_prefix(1);
+        return {TokenKind::left_paren, {}};
+      case ')':
+        input.remove_prefix(1);
+        return {TokenKind::right_paren, {}};
+      case '|':
+        input.remove_prefix(1);
+        if (!input.empty() && input.front() == '|') input.remove_prefix(1);
+        return {TokenKind::or_, {}};
+      default:
+        break;
     }
+
+    size_t length = 0;
+    while (length < input.size()) {
+      const unsigned char character = static_cast<unsigned char>(input[length]);
+      if (isspace(character) || character == '!' || character == '(' ||
+          character == ')' || character == '&' || character == '|')
+        break;
+      ++length;
+    }
+    if (length == 0) return {TokenKind::invalid, {}};
+    string value(input.substr(0, length));
+    input.remove_prefix(length);
+    if (value == "AND" || value == "and") return {TokenKind::and_, {}};
+    if (value == "OR" || value == "or") return {TokenKind::or_, {}};
+    if (value == "NOT" || value == "not") return {TokenKind::not_, {}};
+    return {TokenKind::term, std::move(value)};
   }
 
-  void skip_whitespace(string_view&sv){
-    while(sv.size()&&isspace(sv[0]))
-      sv.remove_prefix(1);
+  void next(string_view& input) {
+    current_ = read_token(input);
   }
 
-	public:
-	std::unique_ptr<QueryAST> parse_query(string_view sv){
-    get_token(sv);
-    auto ptr=parse_or(sv);
-    if(!ptr) return nullptr;
-    return ptr;
-	}
-
-	private:
-	enum class token_t{
-		term, kwand, kwor, kwnot, kwlparen, kwrparen, none
-	};
-	token_t type;
-	string token;
+  Token current_;
 };
 
-std::unique_ptr<QueryAST> parse_query(const string&s){
-	parser p;
-	return p.parse_query(s);
+std::unique_ptr<QueryAST> parse_query(const string& input) {
+  Parser parser;
+  return parser.parse_query(input);
 }
+
 } // namespace RETRIEVE

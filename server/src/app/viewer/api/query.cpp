@@ -2,7 +2,6 @@
 
 #include <algorithm>
 #include <cctype>
-#include <memory>
 #include <optional>
 #include <string>
 #include <string_view>
@@ -13,20 +12,6 @@
 #include <app/viewer/ordering.hpp>
 
 namespace VIEWER::api {
-
-struct SearchExpression final {
-  enum class Kind : std::uint8_t {
-    term,
-    and_,
-    or_,
-    not_
-  };
-
-  Kind kind = Kind::term;
-  SearchField field = SearchField::any;
-  std::string value;
-  std::vector<std::shared_ptr<const SearchExpression>> children;
-};
 
 namespace {
 
@@ -59,7 +44,7 @@ enum class SearchTokenKind : std::uint8_t {
   invalid
 };
 
-struct SearchToken final {
+struct SearchToken {
   SearchTokenKind kind = SearchTokenKind::invalid;
   SearchField field = SearchField::any;
   std::string value;
@@ -71,96 +56,140 @@ public:
 
   std::optional<SearchQuery> parse() {
     next();
-    const auto root = parse_or();
-    if (!root || current_.kind != SearchTokenKind::end) return std::nullopt;
-    return SearchQuery{*root};
+    SearchQuery query;
+    std::vector<Operator> operators;
+    bool expect_operand = true;
+
+    const auto reduce_top = [&]() -> bool {
+      if (operators.empty() || operators.back() == Operator::left_paren)
+        return false;
+      const Operator op = operators.back();
+      operators.pop_back();
+      SearchInstruction instruction;
+      switch (op) {
+        case Operator::not_: instruction.kind = SearchInstruction::Kind::not_; break;
+        case Operator::and_: instruction.kind = SearchInstruction::Kind::and_; break;
+        case Operator::or_: instruction.kind = SearchInstruction::Kind::or_; break;
+        case Operator::left_paren: return false;
+      }
+      query.program.push_back(std::move(instruction));
+      return true;
+    };
+
+    const auto precedence = [](Operator op) {
+      switch (op) {
+        case Operator::not_: return 3;
+        case Operator::and_: return 2;
+        case Operator::or_: return 1;
+        case Operator::left_paren: return 0;
+      }
+      return 0;
+    };
+
+    const auto push_binary = [&](Operator incoming) {
+      while (!operators.empty() &&
+             operators.back() != Operator::left_paren &&
+             precedence(operators.back()) >= precedence(incoming)) {
+        if (!reduce_top()) return false;
+      }
+      operators.push_back(incoming);
+      return true;
+    };
+
+    const auto reduce_unary = [&]() {
+      while (!operators.empty() && operators.back() == Operator::not_) {
+        if (!reduce_top()) return false;
+      }
+      return true;
+    };
+
+    while (current_.kind != SearchTokenKind::end) {
+      if (current_.kind == SearchTokenKind::invalid)
+        return std::nullopt;
+
+      if (!expect_operand && starts_unary(current_.kind)) {
+        if (!push_binary(Operator::and_)) return std::nullopt;
+        expect_operand = true;
+      }
+
+      switch (current_.kind) {
+        case SearchTokenKind::term: {
+          if (!expect_operand) return std::nullopt;
+          SearchInstruction instruction;
+          instruction.kind = SearchInstruction::Kind::term;
+          instruction.field = current_.field;
+          instruction.value = std::move(current_.value);
+          query.program.push_back(std::move(instruction));
+          expect_operand = false;
+          if (!reduce_unary()) return std::nullopt;
+          next();
+          break;
+        }
+        case SearchTokenKind::not_:
+          if (!expect_operand) return std::nullopt;
+          operators.push_back(Operator::not_);
+          next();
+          break;
+        case SearchTokenKind::left_paren:
+          if (!expect_operand) return std::nullopt;
+          operators.push_back(Operator::left_paren);
+          next();
+          break;
+        case SearchTokenKind::right_paren: {
+          if (expect_operand) return std::nullopt;
+          bool found_left_paren = false;
+          while (!operators.empty()) {
+            if (operators.back() == Operator::left_paren) {
+              operators.pop_back();
+              found_left_paren = true;
+              break;
+            }
+            if (!reduce_top()) return std::nullopt;
+          }
+          if (!found_left_paren) return std::nullopt;
+          expect_operand = false;
+          if (!reduce_unary()) return std::nullopt;
+          next();
+          break;
+        }
+        case SearchTokenKind::and_:
+          if (expect_operand || !push_binary(Operator::and_))
+            return std::nullopt;
+          expect_operand = true;
+          next();
+          break;
+        case SearchTokenKind::or_:
+          if (expect_operand || !push_binary(Operator::or_))
+            return std::nullopt;
+          expect_operand = true;
+          next();
+          break;
+        case SearchTokenKind::end:
+        case SearchTokenKind::invalid:
+          return std::nullopt;
+      }
+    }
+
+    if (expect_operand || query.program.empty())
+      return std::nullopt;
+    while (!operators.empty()) {
+      if (operators.back() == Operator::left_paren || !reduce_top())
+        return std::nullopt;
+    }
+    return query;
   }
 
 private:
-  using Expression = std::shared_ptr<const SearchExpression>;
+  enum class Operator : std::uint8_t {
+    left_paren,
+    not_,
+    and_,
+    or_
+  };
 
   static bool starts_unary(SearchTokenKind kind) {
     return kind == SearchTokenKind::term || kind == SearchTokenKind::not_ ||
            kind == SearchTokenKind::left_paren;
-  }
-
-  static Expression term_expression(SearchField field, std::string value) {
-    auto expression = std::make_shared<SearchExpression>();
-    expression->field = field;
-    expression->value = std::move(value);
-    return expression;
-  }
-
-  static Expression compound_expression(SearchExpression::Kind kind,
-                                         std::vector<Expression> children) {
-    auto expression = std::make_shared<SearchExpression>();
-    expression->kind = kind;
-    expression->children = std::move(children);
-    return expression;
-  }
-
-  std::optional<Expression> parse_or() {
-    auto first = parse_and();
-    if (!first) return std::nullopt;
-
-    std::vector<Expression> terms;
-    terms.push_back(*first);
-    while (current_.kind == SearchTokenKind::or_) {
-      next();
-      auto next_term = parse_and();
-      if (!next_term) return std::nullopt;
-      terms.push_back(*next_term);
-    }
-    if (terms.size() == 1) return terms.front();
-    return compound_expression(SearchExpression::Kind::or_, std::move(terms));
-  }
-
-  std::optional<Expression> parse_and() {
-    auto first = parse_unary();
-    if (!first) return std::nullopt;
-
-    std::vector<Expression> terms;
-    terms.push_back(*first);
-    while (true) {
-      if (current_.kind == SearchTokenKind::and_) {
-        next();
-        if (!starts_unary(current_.kind)) return std::nullopt;
-      } else if (!starts_unary(current_.kind)) {
-        break;
-      }
-
-      auto next_term = parse_unary();
-      if (!next_term) return std::nullopt;
-      terms.push_back(*next_term);
-    }
-    if (terms.size() == 1) return terms.front();
-    return compound_expression(SearchExpression::Kind::and_, std::move(terms));
-  }
-
-  std::optional<Expression> parse_unary() {
-    if (current_.kind == SearchTokenKind::not_) {
-      next();
-      auto child = parse_unary();
-      if (!child) return std::nullopt;
-      std::vector<Expression> children{*child};
-      return compound_expression(SearchExpression::Kind::not_, std::move(children));
-    }
-    return parse_primary();
-  }
-
-  std::optional<Expression> parse_primary() {
-    if (current_.kind == SearchTokenKind::term) {
-      auto expression = term_expression(current_.field, std::move(current_.value));
-      next();
-      return expression;
-    }
-    if (current_.kind != SearchTokenKind::left_paren) return std::nullopt;
-
-    next();
-    auto expression = parse_or();
-    if (!expression || current_.kind != SearchTokenKind::right_paren) return std::nullopt;
-    next();
-    return expression;
   }
 
   void skip_whitespace() {
@@ -280,39 +309,23 @@ private:
   SearchToken current_;
 };
 
-bool expression_matches(const GraphState& state, const NodeRecord& node,
-                        const SearchExpression& expression) {
-  switch (expression.kind) {
-    case SearchExpression::Kind::term: {
-      const auto query = lower_copy(expression.value);
-      if (query.empty()) return false;
-      const auto partial_match = [&](std::string_view candidate) {
-        return lower_copy(candidate).find(query) != std::string::npos;
-      };
-      const auto found = state.tags.find(node.id);
-      const auto tag_match = [&] {
-        if (found == state.tags.end()) return false;
-        return std::ranges::any_of(found->second, partial_match);
-      };
-      if (expression.field == SearchField::tag) return tag_match();
-      if (expression.field == SearchField::path)
-        return partial_match(state.text(node.relative_path));
-      return partial_match(state.text(node.name)) ||
-             partial_match(state.text(node.relative_path)) || tag_match();
-    }
-    case SearchExpression::Kind::and_:
-      return std::ranges::all_of(expression.children, [&](const auto& child) {
-        return expression_matches(state, node, *child);
-      });
-    case SearchExpression::Kind::or_:
-      return std::ranges::any_of(expression.children, [&](const auto& child) {
-        return expression_matches(state, node, *child);
-      });
-    case SearchExpression::Kind::not_:
-      return expression.children.size() == 1 &&
-             !expression_matches(state, node, *expression.children.front());
-  }
-  return false;
+bool term_matches(const GraphState& state, const NodeRecord& node,
+                  const SearchInstruction& expression) {
+  const auto query = lower_copy(expression.value);
+  if (query.empty()) return false;
+  const auto partial_match = [&](std::string_view candidate) {
+    return lower_copy(candidate).find(query) != std::string::npos;
+  };
+  const auto found = state.tags.find(node.id);
+  const auto tag_match = [&] {
+    if (found == state.tags.end()) return false;
+    return std::ranges::any_of(found->second, partial_match);
+  };
+  if (expression.field == SearchField::tag) return tag_match();
+  if (expression.field == SearchField::path)
+    return partial_match(state.text(node.relative_path));
+  return partial_match(state.text(node.name)) ||
+         partial_match(state.text(node.relative_path)) || tag_match();
 }
 
 int group_rank(const NodeRecord& node) {
@@ -419,7 +432,31 @@ std::optional<SearchQuery> parse_search_query(std::string_view query) {
 }
 
 bool matches_query(const GraphState& state, const NodeRecord& node, const SearchQuery& query) {
-  return query.root && expression_matches(state, node, *query.root);
+  std::vector<bool> values;
+  values.reserve(query.program.size());
+  for (const auto& instruction : query.program) {
+    switch (instruction.kind) {
+      case SearchInstruction::Kind::term:
+        values.push_back(term_matches(state, node, instruction));
+        break;
+      case SearchInstruction::Kind::not_:
+        if (values.empty()) return false;
+        values.back() = !values.back();
+        break;
+      case SearchInstruction::Kind::and_:
+      case SearchInstruction::Kind::or_: {
+        if (values.size() < 2) return false;
+        const bool right = values.back();
+        values.pop_back();
+        const bool left = values.back();
+        values.back() = instruction.kind == SearchInstruction::Kind::and_
+            ? left && right
+            : left || right;
+        break;
+      }
+    }
+  }
+  return values.size() == 1 && values.front();
 }
 
 bool contains_query(const GraphState& state, const NodeRecord& node, std::string_view query) {

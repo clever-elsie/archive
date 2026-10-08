@@ -21,6 +21,7 @@
   "VIEWER_DIR": "/home/user/archive/data",
   "USER_STORE_PATH": "/var/lib/home-server/users.json",
   "VIEWER_SCAN_INTERVAL_SECONDS": 10800,
+  "SHARED_MEMO_AUTO_APPROVAL_LIMIT_BYTES": 1073741824,
   "VIEWER_PUB_LIST": []
 }
 
@@ -41,6 +42,7 @@
 #   - メモは作業ディレクトリの`memo/`に保存されます．ディレクトリが無い場合は起動時に作成します．
 #   - タグはVIEWER_DIR配下の`.viewer.json`に保存されるため，VIEWER_DIRは書き込み可能である必要があります．
 # VIEWER_SCAN_INTERVAL_SECONDS: viewerの定期スキャン間隔（秒、例は3時間）
+# SHARED_MEMO_AUTO_APPROVAL_LIMIT_BYTES: 一般ユーザーが承認なしで保存できる共用メモの合計サイズ（byte、既定値: 1073741824 = 1 GiB、0で常に承認を要求）
 # VIEWER_PUB_LIST: viewerで「公開」扱いにするディレクトリ（VIEWER_DIRからの相対パス配列）
 #   - 例: ["public", "public/books", "music"] のようにフル相対パスを列挙
 #   - A/Bを許可すると、Aはトラバーサルのために許可されるが、A直下の別内容は公開されない

@@ -64,20 +64,53 @@ export async function fetchSharedGet(id) {
 	return await readJsonOrThrow(res);
 }
 
-export async function saveSharedMemo(id, title, body) {
-	const res = await putJson('/req/shared-memo/update', { id, title, body });
-	if (!res || !res.ok) throw new Error('共用メモの保存に失敗しました');
-	return true;
+export async function saveSharedMemo(id, title, body, clientSubmissionId) {
+  const res = await putJson('/req/shared-memo/update', {
+    id, title, body, client_submission_id: clientSubmissionId
+  });
+  return await readJsonOrThrow(res);
 }
 
-export async function createSharedMemo({ title, body }) {
-	const res = await postJson('/req/shared-memo/create', { title, body });
-	return await readJsonOrThrow(res);
+export async function createSharedMemo({ title, body, clientSubmissionId }) {
+  const res = await postJson('/req/shared-memo/create', {
+    title, body, client_submission_id: clientSubmissionId
+  });
+  return await readJsonOrThrow(res);
 }
 
-export async function deleteSharedMemo(id) {
-	const res = await deleteJson('/req/shared-memo/delete?id=' + encodeURIComponent(id));
-	if (!res || !res.ok) throw new Error('削除に失敗しました');
-	return true;
+export async function deleteSharedMemo(id, clientSubmissionId) {
+  const query = new URLSearchParams({
+    id: String(id),
+    client_submission_id: clientSubmissionId || ''
+  });
+  const res = await deleteJson('/req/shared-memo/delete?' + query);
+  return await readJsonOrThrow(res);
 }
 
+export async function fetchSharedApprovalQueue() {
+  const res = await getJson('/req/shared-memo/approvals');
+  return await readJsonOrThrow(res);
+}
+
+export async function fetchSharedApprovalCount() {
+  const res = await getJson('/req/shared-memo/approvals/count');
+  return await readJsonOrThrow(res);
+}
+
+export async function decideSharedApproval(requestId, approve) {
+  const path = approve
+    ? '/req/shared-memo/approvals/approve'
+    : '/req/shared-memo/approvals/reject';
+  const res = await postJson(path, { request_id: requestId });
+  return await readJsonOrThrow(res);
+}
+
+export async function fetchMySharedMemoRequests() {
+  const res = await getJson('/req/shared-memo/requests/mine');
+  return await readJsonOrThrow(res);
+}
+
+export async function acknowledgeSharedMemoRequest(requestId) {
+  const res = await postJson('/req/shared-memo/requests/ack', { request_id: requestId });
+  return await readJsonOrThrow(res);
+}

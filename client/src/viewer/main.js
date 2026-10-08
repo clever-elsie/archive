@@ -3,6 +3,7 @@ import { ViewerStore, normalizePageRows } from './state/store.js';
 import { createRenderer } from './view/render.js';
 import { calculateContentListSize, calculateListSize, calculateRandomSize, getViewportLayoutKey } from './view/viewport.js';
 import { requireAuthentication, logout as endSession } from '../common/auth.js';
+import { startApprovalNotice } from '../common/approval-notice.js';
 
 const store = new ViewerStore();
 const renderer = createRenderer(document, {
@@ -1197,7 +1198,9 @@ async function start() {
     const principal = await requireAuthentication();
     if (!principal) return;
     const permissions = await viewerApi.getPermissions();
-    store.setAdmin(Boolean(permissions?.is_admin ?? permissions?.data?.is_admin));
+    const isAdmin = Boolean(permissions?.is_admin ?? permissions?.data?.is_admin);
+    store.setAdmin(isAdmin);
+    startApprovalNotice(isAdmin);
   } catch (error) {
     store.setAdmin(false);
     if (error?.code === 'NETWORK_ERROR' || error?.code === 'AUTH_CHECK_FAILED') {

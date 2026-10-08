@@ -1,7 +1,7 @@
 import { openTabs } from './state.js';
 import { getActiveTabKey } from './tabs.js';
 import { mark_dirty } from './tabs.js';
-import { saveMemo, saveSharedMemo } from '../api/memos.js';
+import { saveMemo } from '../api/memos.js';
 import { showError, showSuccess } from '../ui/notifications.js';
 
 export function updateSavebarStatus() {
@@ -10,15 +10,24 @@ export function updateSavebarStatus() {
 	const key = getActiveTabKey();
 	if (!key) {
 		status.textContent = '未選択';
+		const saveButton = document.getElementById('saveActiveButton');
+		if (saveButton) saveButton.disabled = true;
 		return;
 	}
 	const entry = openTabs.get(key);
 	if (!entry) {
 		status.textContent = '未選択';
+		const saveButton = document.getElementById('saveActiveButton');
+		if (saveButton) saveButton.disabled = true;
 		return;
 	}
 	const name = entry.kind === 'shared' ? `${entry.stem}（共用）` : `${entry.stem}.${entry.format}`;
-	status.textContent = entry.readOnly ? `${name}（閲覧のみ）` : (entry.dirty ? `${name}（未保存）` : name);
+	const saveButton = document.getElementById('saveActiveButton');
+	if (saveButton) saveButton.disabled = entry.readOnly;
+	if (entry.pendingApproval)
+		status.textContent = `${name}（管理者の承認待ち）`;
+	else
+		status.textContent = entry.readOnly ? `${name}（閲覧のみ）` : (entry.dirty ? `${name}（未保存）` : name);
 }
 
 export async function save_active_tab() {
@@ -30,8 +39,13 @@ export async function save_active_tab() {
 
 	try {
 		if (entry.kind === 'shared') {
-			await saveSharedMemo(entry.rawKey, entry.stem, entry.textarea.value);
-			showSuccess('共用メモを保存しました');
+			const { saveSharedEditorEntry } = await import('../sidebar/shared.js');
+			const result = await saveSharedEditorEntry(entry);
+			if (result?.status === 'saved') {
+				showSuccess('共用メモを保存しました');
+				mark_dirty(key, false);
+			}
+			return;
 		} else {
 			await saveMemo(entry.rawKey, entry.textarea.value);
 			showSuccess('メモを保存しました');

@@ -1,6 +1,7 @@
 #pragma once
 
 #include <string>
+#include <cstdint>
 #include <vector>
 #include <algorithm>
 #include <cctype>
@@ -8,6 +9,8 @@
 #include <utility>
 
 namespace CONFIG {
+inline constexpr std::uint64_t DEFAULT_SHARED_MEMO_AUTO_APPROVAL_LIMIT_BYTES = 1ULL << 30;
+
 struct Params {
   int SESSION_TIMEOUT_MINUTES;
   int SERVER_PORT;
@@ -22,6 +25,8 @@ struct Params {
   std::vector<std::string> VIEWER_PUB_LIST;
   std::string USER_STORE_PATH = "users.json";
   int VIEWER_SCAN_INTERVAL_SECONDS = 3 * 60 * 60;
+  std::uint64_t SHARED_MEMO_AUTO_APPROVAL_LIMIT_BYTES =
+      DEFAULT_SHARED_MEMO_AUTO_APPROVAL_LIMIT_BYTES;
 
   Params()=default;
   template<class STR1,class STR2,class STR3,class VEC,class STR4,class STR5,class STR6, class VEC2, class STR7>

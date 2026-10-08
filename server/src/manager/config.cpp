@@ -95,6 +95,23 @@ bool load_params(const string& filepath) {
       if (viewer_scan_interval_seconds <= 0)
         throw runtime_error("VIEWER_SCAN_INTERVAL_SECONDS must be positive");
     }
+    std::uint64_t shared_memo_auto_approval_limit_bytes =
+        DEFAULT_SHARED_MEMO_AUTO_APPROVAL_LIMIT_BYTES;
+    if (data.has("SHARED_MEMO_AUTO_APPROVAL_LIMIT_BYTES")) {
+      const auto& value = data["SHARED_MEMO_AUTO_APPROVAL_LIMIT_BYTES"];
+      if (value.t() != crow::json::type::Number)
+        throw runtime_error("SHARED_MEMO_AUTO_APPROVAL_LIMIT_BYTES must be an integer");
+      if (value.nt() == crow::json::num_type::Unsigned_integer) {
+        shared_memo_auto_approval_limit_bytes = value.u();
+      } else if (value.nt() == crow::json::num_type::Signed_integer) {
+        const auto parsed = value.i();
+        if (parsed < 0)
+          throw runtime_error("SHARED_MEMO_AUTO_APPROVAL_LIMIT_BYTES must not be negative");
+        shared_memo_auto_approval_limit_bytes = static_cast<std::uint64_t>(parsed);
+      } else {
+        throw runtime_error("SHARED_MEMO_AUTO_APPROVAL_LIMIT_BYTES must be an integer");
+      }
+    }
     if (!data.has("IS_DEVELOPMENT") ||
         (data["IS_DEVELOPMENT"].t() != crow::json::type::True &&
          data["IS_DEVELOPMENT"].t() != crow::json::type::False))
@@ -114,6 +131,8 @@ bool load_params(const string& filepath) {
       move(user_store_path)
     );
     params.VIEWER_SCAN_INTERVAL_SECONDS = viewer_scan_interval_seconds;
+    params.SHARED_MEMO_AUTO_APPROVAL_LIMIT_BYTES =
+        shared_memo_auto_approval_limit_bytes;
     
   } catch (const exception& e) {
     cerr << "Error parsing config: " << e.what() << endl;

@@ -72,6 +72,28 @@ void setup(App& app){
   CROW_ROUTE(app,"/req/shared-memo/get")
     .methods(crow::HTTPMethod::GET)
       (MEMO::shared_memo_get);
+  CROW_ROUTE(app,"/req/shared-memo/approvals/count")
+    .methods(crow::HTTPMethod::GET)
+      (MEMO::shared_memo_approval_count);
+  CROW_ROUTE(app,"/req/shared-memo/approvals")
+    .methods(crow::HTTPMethod::GET)
+      (MEMO::shared_memo_approval_list);
+  CROW_ROUTE(app,"/req/shared-memo/approvals/approve")
+    .methods(crow::HTTPMethod::POST)
+      ([](const crow::request& req) {
+        return MEMO::shared_memo_approval_decide(req, true);
+      });
+  CROW_ROUTE(app,"/req/shared-memo/approvals/reject")
+    .methods(crow::HTTPMethod::POST)
+      ([](const crow::request& req) {
+        return MEMO::shared_memo_approval_decide(req, false);
+      });
+  CROW_ROUTE(app,"/req/shared-memo/requests/mine")
+    .methods(crow::HTTPMethod::GET)
+      (MEMO::shared_memo_user_requests);
+  CROW_ROUTE(app,"/req/shared-memo/requests/ack")
+    .methods(crow::HTTPMethod::POST)
+      (MEMO::shared_memo_acknowledge_request);
 }
 
 } // namespace MEMO

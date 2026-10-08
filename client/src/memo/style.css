@@ -81,6 +81,9 @@ body {
 	cursor: pointer;
 }
 .memo-item:hover { border-color: var(--accent); }
+.local-shared-draft { border-style: dashed; }
+.draft-status-badge { color: #fde68a; border-color: #a16207; }
+.draft-meta { color: var(--muted); font-size: .78rem; }
 .memo-header { display: grid; gap: .45rem; padding: .65rem; }
 .memo-title-row2 { display: flex; align-items: center; gap: .45rem; min-width: 0; }
 .filename-text { min-width: 0; overflow: hidden; color: var(--text); text-overflow: ellipsis; white-space: nowrap; }

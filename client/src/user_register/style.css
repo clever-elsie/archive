@@ -65,6 +65,40 @@
 	margin-top: 1rem;
 }
 
+.approval-list {
+	display: grid;
+	gap: .8rem;
+}
+
+.approval-item {
+	padding: .85rem;
+	border: 1px solid var(--border);
+	border-radius: 8px;
+	background: var(--raised);
+}
+
+.approval-meta {
+	display: flex;
+	flex-wrap: wrap;
+	gap: .35rem .9rem;
+	margin-bottom: .55rem;
+	color: var(--muted);
+	font-size: .88rem;
+}
+
+.approval-item h3 { margin: .2rem 0 .6rem; overflow-wrap: anywhere; }
+.approval-preview {
+	max-height: 18rem;
+	overflow: auto;
+	margin: 0 0 .75rem;
+	padding: .7rem;
+	border: 1px solid var(--border);
+	border-radius: 6px;
+	background: #12171c;
+	white-space: pre-wrap;
+	overflow-wrap: anywhere;
+}
+
 .user-item {
 	display: flex;
 	align-items: center;

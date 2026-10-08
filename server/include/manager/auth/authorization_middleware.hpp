@@ -52,8 +52,14 @@ struct AuthorizationMiddleware {
     if ((path == "/req/user/delete" ||
          path == "/req/user/promote" ||
          path == "/req/user/demote" ||
-         path == "/req/viewer/reload") &&
+         path == "/req/viewer/reload" ||
+         path == "/req/shared-memo/approvals/approve" ||
+         path == "/req/shared-memo/approvals/reject") &&
         method == crow::HTTPMethod::POST)
+      return true;
+    if ((path == "/req/shared-memo/approvals" ||
+         path == "/req/shared-memo/approvals/count") &&
+        method == crow::HTTPMethod::GET)
       return true;
     if (path == "/req/viewer/random" && method == crow::HTTPMethod::GET)
       return true;
