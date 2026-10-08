@@ -1,3 +1,16 @@
+# systemd unitの見本です．`/etc/systemd/system/<サービス名>.service` にコピーし，
+# User / ExecStart / 設定ファイルとデータディレクトリのパスを実環境に合わせて書き換えてください．
+# ExecStart は実際に存在する実行ファイルの絶対パスにしてください．
+# ソースツリーから直接運用する場合は `<リポジトリ>/build/home-server` を指します．
+# この見本は `cmake --install` で `/usr/local` にインストールした場合のパスを書いています．
+#
+# 書き込みが必要な場所（ProtectSystem=strict では ReadWritePaths に列挙した場所だけ書き込める）
+#   - ユーザー情報: `USER_STORE_PATH`（相対指定の場合は WorkingDirectory 基準）
+#   - メモ: `<WorkingDirectory>/memo`
+#   - タグ: `VIEWER_DIR` 配下の `.viewer.json`
+# 下の例では状態ファイルを /var/lib/home-server に集約し，メディアデータの置き場として
+# /srv/archive_data を使っています．実際の VIEWER_DIR に置き換えてください．
+
 [Unit]
 Description=HOME-SERVER Web Application
 After=network.target
@@ -6,8 +19,17 @@ After=network.target
 Type=simple
 User=homeserver
 Group=homeserver
-WorkingDirectory=@CMAKE_INSTALL_PREFIX@/share/home-server
-ExecStart=@CMAKE_INSTALL_PREFIX@/bin/home-server
+
+# StateDirectory が /var/lib/home-server を作成し，所有権をサービスユーザーに与え，
+# ProtectSystem=strict でも書き込み可能にします．
+# WorkingDirectory をここに向けることで，相対パスで指定される
+# users.json と memo/ が必ず書き込み可能な場所を指します．
+StateDirectory=home-server
+WorkingDirectory=/var/lib/home-server
+
+# 設定ファイルは WorkingDirectory に依存させず，絶対パスで明示する
+# （/etc/home-server/param.json は例です．実際に置いた設定ファイルのパスにしてください）
+ExecStart=/usr/local/bin/home-server --config /etc/home-server/param.json
 Restart=always
 RestartSec=3
 StandardOutput=journal
@@ -18,7 +40,9 @@ NoNewPrivileges=true
 PrivateTmp=true
 ProtectSystem=strict
 ProtectHome=true
-ReadWritePaths=/var/lib/home-server
+# /var/lib/home-server は StateDirectory により自動的に書き込み対象になる
+# タグをデータ側に保存するため，param.json の VIEWER_DIR と同じパスを書き込み許可する
+ReadWritePaths=/srv/archive_data
 
 [Install]
-WantedBy=multi-user.target 
+WantedBy=multi-user.target

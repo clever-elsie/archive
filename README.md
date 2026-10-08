@@ -108,9 +108,18 @@ make install
 ```
 
 ### 3. 起動準備
-`make install`は`makefile.env`に`SERVICE=service_name`で指定された名前のサービスとして起動します．  
+`make install`は`makefile.env`に`SERVICE=service_name`で指定された名前のサービスとして起動します．
+`make install`はビルド産物`build/home-server`をそのまま起動します．`/usr/local`などへインストールする場合は`cmake --install build`を使ってください（`config/home-server.service.in`の見本は`/usr/local/bin/home-server`を指しています）．
 `/etc/systemd/system/service_name.service`を必要とします．  
 `.service`ファイルは`config/home-server.service.in`を参考に記述してください．
+
+サーバーが書き込む場所は次の3か所です．ユニットで`ProtectSystem=strict`を有効にする場合は，`ReadWritePaths`にこれらを列挙してください（列挙した場所以外は読み取り専用になります）．
+
+- ユーザー情報: `USER_STORE_PATH`で指定したファイル（相対指定の場合は`WorkingDirectory`基準）
+- メモ: `<WorkingDirectory>/memo`（ディレクトリが無い場合は起動時に作成します）
+- メディアのタグ: `VIEWER_DIR`配下の`.viewer.json`
+
+見本の`config/home-server.service.in`は`StateDirectory=home-server`で`/var/lib/home-server`を作成し，`WorkingDirectory`をそこに向ける構成です．この構成ではユーザー情報とメモは状態ディレクトリに集約され，`ReadWritePaths`にはタグの書き込み先である`VIEWER_DIR`だけを列挙すればよいことになります．設定ファイルは`--config`で絶対パスを明示してください．
 
 システムは起動時に `config/param.json` ファイルから設定パラメータを読み込みます。  
 詳しくは`config/param.json.example`を参照．
@@ -134,6 +143,8 @@ openssl rand -hex 64
 初回起動時に登録するユーザー以外のすべてのユーザーは管理者権限を持つユーザーが登録しなければ登録できません．  
 
 ユーザー情報は`config/param.json`の`USER_STORE_PATH`で指定したファイルに保存されます。コマンドラインの`--config`（または`-c`）で設定ファイルを指定した場合は、その設定が優先されます。相対パスはサーバーの作業ディレクトリを基準にします。
+メモはサーバーの作業ディレクトリ配下の`memo/`に，メディアのタグは`VIEWER_DIR`配下の`.viewer.json`に保存されます。
+ユーザー情報ファイルとタグファイルは、書き込み時に`0600`（所有者のみ読み書き可）の権限で作り直します。
 パスワードはソルトが付加されハッシュ化されるため，内部を閲覧されても直ちに問題にはなりません．  
 nginxの設定で`client/public/`と`client/src/`だけを静的配信するため，nginxの設定が不適切な場合は流出する可能性があるので管理には注意が必要です．
 

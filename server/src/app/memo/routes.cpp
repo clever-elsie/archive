@@ -8,8 +8,14 @@ void setup(App& app){
 	namespace fs = std::filesystem;
 	std::error_code ec;
 	const auto configured_root = fs::current_path() / "memo";
+	// 状態ディレクトリが空の状態でサービスを開始した場合（systemdのStateDirectoryなど）
+	// メモ領域が「利用不可」で無効化されないように、無い場合は作成する。
+	fs::create_directories(configured_root, ec);
+	if (ec)
+		std::cerr << "Failed to create memo directory: " << configured_root
+		          << " (" << ec.message() << ")" << std::endl;
 	const auto root = fs::weakly_canonical(configured_root, ec);
-	if (ec || !fs::is_directory(root, ec) || ec) {
+	if (ec || !fs::is_directory(root, ec)) {
 		MEMO::memo_base_path.clear();
 		std::cerr << "Memo directory is unavailable: " << configured_root << std::endl;
 	} else {

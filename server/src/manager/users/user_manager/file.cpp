@@ -81,6 +81,10 @@ std::optional<std::filesystem::path> resolve_store_target(
     std::error_code ec;
     const auto status = std::filesystem::symlink_status(current, ec);
     if (ec) {
+      // 未作成のストアはENOENTで返る。終点が存在しない場合はこれ以上追跡せず、
+      // 呼び出し側で「空のストア」として扱えるようにする。
+      if (ec == std::errc::no_such_file_or_directory)
+        return current.lexically_normal();
       reason = "cannot inspect '" + current.string() + "': " + ec.message();
       return std::nullopt;
     }
@@ -162,9 +166,10 @@ bool UserManager::load_users_locked() {
 
   std::error_code ec;
   const auto file_status = std::filesystem::symlink_status(*storage_path, ec);
-  if (ec)
+  if (ec && ec != std::errc::no_such_file_or_directory)
     return fail("cannot inspect file type: " + ec.message());
-  if (file_status.type() == std::filesystem::file_type::not_found) {
+  if (ec == std::errc::no_such_file_or_directory ||
+      file_status.type() == std::filesystem::file_type::not_found) {
     users.clear();
     initialized = true;
     std::cout << "UserManager: user store not found; starting with an empty store"
@@ -285,11 +290,25 @@ bool UserManager::save_users_locked() {
   {
     std::ofstream file(temporary, std::ios::binary | std::ios::trunc);
     if (file) {
-      file.write(
-          serialized.data(),
-          static_cast<std::streamsize>(serialized.size()));
-      file.flush();
-      written = static_cast<bool>(file);
+      // パスワードハッシュとソルトを含むため、内容を書く前に
+      // 同一ホストの他のユーザーから読めない権限へ固定する（既定 umask に依存しない）。
+      std::error_code permission_ec;
+      std::filesystem::permissions(
+          temporary,
+          std::filesystem::perms::owner_read | std::filesystem::perms::owner_write,
+          std::filesystem::perm_options::replace,
+          permission_ec);
+      if (permission_ec) {
+        std::cerr << "UserManager: failed to set permissions for '"
+                  << temporary.string() << "': " << permission_ec.message()
+                  << std::endl;
+      } else {
+        file.write(
+            serialized.data(),
+            static_cast<std::streamsize>(serialized.size()));
+        file.flush();
+        written = static_cast<bool>(file);
+      }
     }
   }
   if (!written) {

@@ -62,6 +62,13 @@ target_precompile_headers(home-server PRIVATE
     <openssl/bio.h> <openssl/buffer.h> <openssl/evp.h>
 )
 
+# インストール先（config/home-server.service.in の見本がこの配置を想定している）
+install(TARGETS home-server RUNTIME DESTINATION bin)
+install(FILES
+    "${CMAKE_SOURCE_DIR}/config/param.json.example"
+    "${CMAKE_SOURCE_DIR}/config/nginx.default.example"
+    DESTINATION "share/home-server/config")
+
 # パッケージ設定
 set(CPACK_PACKAGE_NAME "home-server")
 set(CPACK_PACKAGE_VERSION ${PROJECT_VERSION})

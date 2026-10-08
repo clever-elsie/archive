@@ -3,6 +3,7 @@
 
 #include <chrono>
 #include <fstream>
+#include <iostream>
 
 namespace MEMO {
 
@@ -73,11 +74,25 @@ bool MemoData::save(const std::string& file_path) {
   {
     std::ofstream output(temporary, std::ios::binary | std::ios::trunc);
     if (output) {
-      output.write(
-          serialized.data(),
-          static_cast<std::streamsize>(serialized.size()));
-      output.flush();
-      written = static_cast<bool>(output);
+      // メモ本文はユーザーごとの私有データなので、既定 umask に依存せず
+      // 内容を書く前に所有者のみが読み書きできる権限へ固定する。
+      std::error_code permission_ec;
+      std::filesystem::permissions(
+          temporary,
+          std::filesystem::perms::owner_read | std::filesystem::perms::owner_write,
+          std::filesystem::perm_options::replace,
+          permission_ec);
+      if (permission_ec) {
+        std::cerr << "Memo: failed to set permissions for '"
+                  << temporary.string() << "': " << permission_ec.message()
+                  << std::endl;
+      } else {
+        output.write(
+            serialized.data(),
+            static_cast<std::streamsize>(serialized.size()));
+        output.flush();
+        written = static_cast<bool>(output);
+      }
     }
   }
   if (!written) {

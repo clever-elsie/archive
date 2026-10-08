@@ -24,6 +24,9 @@ compile_commands.json
 data
 /memo/
 
+# 脆弱性調査メモ（ローカル作業用）
+failure.md
+
 # キャッシュファイル
 config/dir_cache.json
 

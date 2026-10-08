@@ -56,6 +56,13 @@ bool write_tags(const std::filesystem::path& root, const NodeRecord& node,
   const auto temporary = directory / ".viewer.json.tmp";
   std::ofstream stream(temporary, std::ios::trunc);
   if (!stream) return false;
+  // 既定 umask に依存せず、他のユーザーから読めない権限で書く
+  std::error_code permission_ec;
+  std::filesystem::permissions(
+      temporary,
+      std::filesystem::perms::owner_read | std::filesystem::perms::owner_write,
+      std::filesystem::perm_options::replace,
+      permission_ec);
   stream << json.dump();
   stream.flush();
   if (!stream.good()) {
