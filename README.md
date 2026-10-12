@@ -24,7 +24,7 @@ archiveは、メディアビューアー、メモ管理、ユーザー管理機�
 ### 認証システム
 - **JWTトークンベース認証**: 安全なトークン管理
 - **権限管理**: 管理者と一般ユーザーの権限分離
-- **トークン期限**: 設定可能な有効期限（デフォルト: 1週間）
+- **トークン期限**: `SESSION_TIMEOUT_MINUTES`で指定
 
 ### マルチメディアビューアー (Viewer)
 - メディアファイルの閲覧・管理
@@ -123,6 +123,17 @@ make install
 
 システムは起動時に `config/param.json` ファイルから設定パラメータを読み込みます。  
 詳しくは`config/param.json.example`を参照．
+
+### `param.json` の必須設定
+
+`config/param.json.example`はそのままJSONとして読み込めます。記載されている項目はすべて必須です。未指定や型違いがあるとarchiveは起動しません。`USER_STORE_PATH`、`VIEWER_SCAN_INTERVAL_SECONDS`、`SHARED_MEMO_AUTO_APPROVAL_LIMIT_BYTES`、`VIEWER_PUB_LIST`も省略できません。
+
+`enabled_functions`では機能を選びます。指定できる値は`viewer`、`memo`、`browser`です。空配列ならすべて無効です。Browserは有効化されていても管理者だけが利用できます。UIの表示に加え、各APIと接続開始時にもサーバーが権限を確認します。
+
+それ以外の設定もすべて必須です。`SESSION_TIMEOUT_MINUTES`はセッション期限、`SERVER_PORT`と`SSL_CERT_PATH`/`SSL_KEY_PATH`はHTTPSサーバー設定、`JWT_SECRET_KEY`と`IS_DEVELOPMENT`は認証設定です。`ALLOWED_ORIGINS`、`ALLOWED_METHODS`、`ALLOWED_HEADERS`はWebアクセス設定、`VIEWER_DIR`、`VIEWER_PUB_LIST`、`VIEWER_SCAN_INTERVAL_SECONDS`はViewer設定です。`USER_STORE_PATH`と`SHARED_MEMO_AUTO_APPROVAL_LIMIT_BYTES`も必ず値を指定してください。
+
+Browserの`BROWSER_NETWORK_POLICY`は現在`loopback_only`だけを受け付けます。
+
 #### JWT秘密鍵の生成方法
 JWTの秘密鍵（`JWT_SECRET_KEY`）は十分な長さのランダムな文字列を使用してください。
 
@@ -167,6 +178,31 @@ make reload
 make stop
 ```
 
+### 管理者限定機能の準備
+
+Browserを使う場合にだけ、次の追加準備を行います。ホーム画面にリンクを出すかどうかとは別に、サーバーの認可処理が`enabled_functions`と管理者ロールを確認します。
+
+`config/nginx.default.example`にはBrowserの認証付きloopback中継を追加しています。利用するサーバー上のNginx設定へ反映してreloadしてください。
+この設定例の`/home/user/archive`は配置先の例です。`root`と`alias`のパスは、実際にarchiveを配置したディレクトリへすべて合わせてください。
+
+#### Browser
+
+Browserはアクセス元の端末にある通常のブラウザーを使います。ホーム画面からBrowserを開き、ポート番号を入力すると、ArchiveのNginxが`127.0.0.1:<port>`へHTTP中継します。接続先を外部ホストに指定する機能はありません。Browser機能を`enabled_functions`に含め、管理者としてログインしてください。
+
+サーバー上でChromium、noVNC、websockifyなどを用意する必要はありません。NginxのBrowser用locationを設定してreloadしてください。中継先のサービスが停止している場合は502になります。
+
+ポートにはHTTPサービスを指定してください。相対URLを使うサービスは動作しやすい一方、`/`から始まる絶対パスや、固定のホスト名へリダイレクトするサービスは、URLの書き換えに対応していないため正常に動かない場合があります。中継したページはArchiveと同じWebオリジンで開くため、信頼できるローカルサービスだけに接続してください。
+
+#### Browserが開かないとき
+
+- Browserの画面が404なら、稼働中のNginx設定に`location = /browser.html`と`/browser/<port>/`の中継locationが入り、設定reload済みか確認してください。`enabled_functions`にも`browser`が必要です。
+- 接続時に502なら、入力したポートでサーバーの`127.0.0.1`にHTTPサービスが待ち受けているか確認してください。
+
+   ```bash
+   sudo nginx -T | rg -n -C 2 -F -e 'location = /browser.html' -e 'location = /_browser_auth' -e 'browser_port'
+   sudo nginx -t && sudo systemctl reload nginx
+   ```
+
 ## 使用方法
 
 ### 初回ユーザー登録
@@ -203,6 +239,9 @@ make stop
 - 新規メモの作成
 - 既存メモの編集・削除
 - ログに残らない共有メモ
+
+#### Browser（管理者のみ）
+- **Browser**: 利用者側のブラウザーからArchive経由で`http://127.0.0.1:<任意のポート>`へ接続します。接続先サービスのログインはそのサービス側で行います。
 
 ### ログアウト
 - ハンバーガーメニューから「ログアウト」をクリック
@@ -279,7 +318,7 @@ archive/
 
 ### メモの保存規則
 - 個人メモはユーザーごとの領域に保存し、領域内のsymlinkは扱いません。保存とrenameは一時ファイルからのatomic renameで行います。
-- 共用メモと承認キューはメモリ上だけに存在し、サーバー再起動で消えます。管理者の変更はすぐ反映されます。一般ユーザーは、作成者ごとのタイトルと本文の合計が`SHARED_MEMO_AUTO_APPROVAL_LIMIT_BYTES`以下なら承認なしで保存でき、超える変更は管理者の承認後に反映されます。この値は`param.json`でbyte単位に指定でき、省略時は1GiB、`0`では常に承認が必要です。承認待ちの内容はブラウザーのIndexedDBに一時保存されます。下書きは最初の保存から7日後にメモ画面へのアクセス時に削除します。保存日時がない下書きは、最初に確認した日から7日後に削除します。管理者は画面上部の通知またはユーザー管理画面から承認キューを確認できます。
+- 共用メモと承認キューはメモリ上だけに存在し、サーバー再起動で消えます。管理者の変更はすぐ反映されます。一般ユーザーは、作成者ごとのタイトルと本文の合計が`SHARED_MEMO_AUTO_APPROVAL_LIMIT_BYTES`以下なら承認なしで保存でき、超える変更は管理者の承認後に反映されます。この値は`param.json`でbyte単位に必ず指定し、`0`では常に承認が必要です。承認待ちの内容はブラウザーのIndexedDBに一時保存されます。下書きは最初の保存から7日後にメモ画面へのアクセス時に削除します。保存日時がない下書きは、最初に確認した日から7日後に削除します。管理者は画面上部の通知またはユーザー管理画面から承認キューを確認できます。
 - 共用メモと承認申請には意図的にサイズ上限を設けません。
 - Viewer検索と個人メモ検索の式は反復処理で解析・評価し、括弧の深さに応じてC++コールスタックを消費しません。
 

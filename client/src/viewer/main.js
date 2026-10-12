@@ -1198,9 +1198,14 @@ async function start() {
     const principal = await requireAuthentication();
     if (!principal) return;
     const permissions = await viewerApi.getPermissions();
+    const enabled = permissions?.enabled_functions || permissions?.data?.enabled_functions || [];
+    if (!enabled.includes('viewer')) {
+      window.location.replace('/');
+      return;
+    }
     const isAdmin = Boolean(permissions?.is_admin ?? permissions?.data?.is_admin);
     store.setAdmin(isAdmin);
-    startApprovalNotice(isAdmin);
+    startApprovalNotice(Boolean(isAdmin && enabled.includes('memo')));
   } catch (error) {
     store.setAdmin(false);
     if (error?.code === 'NETWORK_ERROR' || error?.code === 'AUTH_CHECK_FAILED') {

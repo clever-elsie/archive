@@ -104,13 +104,17 @@
 			<!-- メニューセクション -->
 			<section class="menu-section">
 				<div class="menu-grid">
-					<a href="/viewer.html" class="menu-card">
+					<a id="viewerCard" href="/viewer.html" class="menu-card" hidden>
 						<h3>Viewer</h3>
 						<p>画像やファイルを閲覧・管理します。メタデータの編集や検索機能も利用できます。</p>
 					</a>
-					<a href="/memo.html" class="menu-card">
+					<a id="memoCard" href="/memo.html" class="menu-card" hidden>
 						<h3>Memo</h3>
 						<p>メモの作成・編集・管理を行います。アイデアやタスクを記録しましょう。</p>
+					</a>
+					<a id="browserCard" href="/browser.html" class="menu-card admin-function-card" hidden>
+						<h3>Browser</h3>
+						<p>サーバーの localhost で動くサービスへ接続します。</p>
 					</a>
 				</div>
 			</section>

@@ -1,8 +1,9 @@
 {
+  "enabled_functions": ["viewer", "memo", "browser"],
   "SESSION_TIMEOUT_MINUTES": 10080,
   "SERVER_PORT": 3000,
-  "SSL_CERT_PATH": "/etc/nginx/ssl/s.crt",
-  "SSL_KEY_PATH": "/etc/nginx/ssl/s.key",
+  "SSL_CERT_PATH": "/etc/nginx/ssl/server.crt",
+  "SSL_KEY_PATH": "/etc/nginx/ssl/server.key",
   "JWT_SECRET_KEY": "your-super-secret-jwt-key-change-this-in-production",
   "IS_DEVELOPMENT": true,
   "ALLOWED_ORIGINS": [
@@ -22,34 +23,6 @@
   "USER_STORE_PATH": "/var/lib/home-server/users.json",
   "VIEWER_SCAN_INTERVAL_SECONDS": 10800,
   "SHARED_MEMO_AUTO_APPROVAL_LIMIT_BYTES": 1073741824,
-  "VIEWER_PUB_LIST": []
+  "VIEWER_PUB_LIST": [],
+  "BROWSER_NETWORK_POLICY": "loopback_only"
 }
-
-# 設定項目の説明:
-# SESSION_TIMEOUT_MINUTES: JWTトークンの有効期限（分）
-# SERVER_PORT: サーバーのポート番号
-# SSL_CERT_PATH: SSL証明書のパス
-# SSL_KEY_PATH: SSL秘密鍵のパス
-# JWT_SECRET_KEY: JWTトークンの署名に使用する秘密鍵（本番環境では必ず変更してください）
-# IS_DEVELOPMENT: 開発環境フラグ（true: 開発環境, false: 本番環境）
-# ALLOWED_ORIGINS: CORSで許可するオリジンのリスト
-# ALLOWED_METHODS: CORSで許可するHTTPメソッド（カンマ区切り）
-# ALLOWED_HEADERS: CORSで許可するHTTPヘッダー（カンマ区切り）
-# VIEWER_DIR: viewerのベースディレクトリ
-# USER_STORE_PATH: ユーザー情報を保存するファイルのパス（既定値: users.json）
-#   - 相対パスはサーバーの作業ディレクトリ（systemdではWorkingDirectory）基準になります．
-#     サービスとして運用する場合は絶対パスで指定してください．
-#   - メモは作業ディレクトリの`memo/`に保存されます．ディレクトリが無い場合は起動時に作成します．
-#   - タグはVIEWER_DIR配下の`.viewer.json`に保存されるため，VIEWER_DIRは書き込み可能である必要があります．
-# VIEWER_SCAN_INTERVAL_SECONDS: viewerの定期スキャン間隔（秒、例は3時間）
-# SHARED_MEMO_AUTO_APPROVAL_LIMIT_BYTES: 一般ユーザーが承認なしで保存できる共用メモの合計サイズ（byte、既定値: 1073741824 = 1 GiB、0で常に承認を要求）
-# VIEWER_PUB_LIST: viewerで「公開」扱いにするディレクトリ（VIEWER_DIRからの相対パス配列）
-#   - 例: ["public", "public/books", "music"] のようにフル相対パスを列挙
-#   - A/Bを許可すると、Aはトラバーサルのために許可されるが、A直下の別内容は公開されない
-#   - root（VIEWER_DIRそのもの）は常にpub
-#
-# 本番環境では以下を設定してください:
-# - IS_DEVELOPMENT: false
-# - ALLOWED_ORIGINS: 実際のドメインのみ
-# - SSL_CERT_PATH, SSL_KEY_PATH: 実際の証明書パス
-# - JWT_SECRET_KEY: 強力な秘密鍵に変更

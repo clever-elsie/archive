@@ -2,7 +2,7 @@ import { bindGlobalHandlers } from './runtime/globals.js';
 import { installCtrlSHandler } from './runtime/shortcuts.js';
 import { initSidebarSearch } from './sidebar/search.js';
 import { loadMemos } from './sidebar/personal.js';
-import { requireAuthentication, logout as endSession, HttpError } from '../common/auth.js';
+import { requireAuthentication, requestJson, logout as endSession, HttpError } from '../common/auth.js';
 import { startApprovalNotice } from '../common/approval-notice.js';
 import { initSharedMemoWorkspace } from './sidebar/shared.js';
 
@@ -20,8 +20,14 @@ export async function initMemoApp() {
 		return;
 	}
 	if (!principal) return;
+	const permissions = await requestJson('/req/user/permissions');
+	const enabled = permissions?.enabled_functions || permissions?.data?.enabled_functions || [];
+	if (!enabled.includes('memo')) {
+		window.location.replace('/');
+		return;
+	}
 	const isAdmin = principal.role === 'admin';
-	startApprovalNotice(isAdmin);
+	startApprovalNotice(Boolean(isAdmin && enabled.includes('memo')));
 	app?.classList.remove('is-loading');
 	app?.classList.add('is-ready');
 	const status = document.getElementById('memoStatus');

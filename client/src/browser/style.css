@@ -1,0 +1,11 @@
+.browser-card {
+	width: min(40rem, 100%);
+	margin: 8vh auto 0;
+	padding: 1.4rem;
+}
+
+.browser-card h2 { margin-top: 0; }
+.browser-card > p { color: var(--muted); }
+.browser-form { display: grid; gap: .5rem; margin-top: 1.4rem; }
+.browser-form-row { display: flex; flex-wrap: wrap; gap: .6rem; }
+.browser-form-row input { flex: 1 1 10rem; }

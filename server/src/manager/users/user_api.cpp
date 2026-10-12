@@ -3,6 +3,7 @@
 #include <regex>
 
 #include <manager/auth/auth.hpp>
+#include <manager/config.hpp>
 #include <manager/inline_helper.hpp>
 
 namespace USER_API {
@@ -238,12 +239,22 @@ crow::response get_user_permissions(const crow::request& req) {
   body["can_register_admin"] = principal->is_admin();
   body["can_register_user"] = principal->is_admin();
   body["can_manage_users"] = principal->is_admin();
+  crow::json::wvalue::list enabled_functions;
+  crow::json::wvalue::list data_enabled_functions;
+  enabled_functions.reserve(CONFIG::params.ENABLED_FUNCTIONS.size());
+  data_enabled_functions.reserve(CONFIG::params.ENABLED_FUNCTIONS.size());
+  for (const auto& name : CONFIG::params.ENABLED_FUNCTIONS) {
+    enabled_functions.emplace_back(name);
+    data_enabled_functions.emplace_back(name);
+  }
+  body["enabled_functions"] = std::move(enabled_functions);
   body["data"]["username"] = principal->username;
   body["data"]["role"] = principal->role;
   body["data"]["is_admin"] = principal->is_admin();
   body["data"]["can_register_admin"] = principal->is_admin();
   body["data"]["can_register_user"] = principal->is_admin();
   body["data"]["can_manage_users"] = principal->is_admin();
+  body["data"]["enabled_functions"] = std::move(data_enabled_functions);
   return crow::response(200, std::move(body));
 }
 

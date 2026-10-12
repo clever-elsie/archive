@@ -4,6 +4,7 @@
 #include <manager/auth/routes.hpp>
 #include <manager/auth/authorization_middleware.hpp>
 #include <manager/users/routes.hpp>
+#include <manager/admin_tools/routes.hpp>
 #include <app/viewer/routes.hpp>
 #include <app/memo/routes.hpp>
 #include <app/viewer/manager.hpp>
@@ -37,6 +38,7 @@ int main(int argc, char* argv[]) {
 	
 	AUTH::setup(app);
 	USER::setup(app);
+	ADMIN_TOOLS::setup(app);
 	VIEWER::setup(app, std::move(CONFIG::params.VIEWER_DIR));
 	MEMO::setup(app);
 	

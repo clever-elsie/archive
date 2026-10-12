@@ -58,9 +58,19 @@ async function showMainContent(principal) {
 	try {
 		const permissions = await requestJson('/req/user/permissions', { method: 'GET' });
 		adminLink.toggleAttribute('hidden', !permissions?.is_admin);
-		startApprovalNotice(Boolean(permissions?.is_admin));
+		const enabled = new Set(
+			permissions?.enabled_functions || permissions?.data?.enabled_functions || []
+		);
+		element('viewerCard')?.toggleAttribute('hidden', !enabled.has('viewer'));
+		element('memoCard')?.toggleAttribute('hidden', !enabled.has('memo'));
+		element('browserCard')?.toggleAttribute(
+			'hidden', !permissions?.is_admin || !enabled.has('browser')
+		);
+		startApprovalNotice(Boolean(permissions?.is_admin && enabled.has('memo')));
 	} catch {
 		adminLink.setAttribute('hidden', '');
+		for (const id of ['viewerCard', 'memoCard', 'browserCard'])
+			element(id)?.setAttribute('hidden', '');
 	}
 }
 

@@ -40,6 +40,64 @@ server{
     try_files $uri $uri/ =404;
   }
 
+  # Browserの入口と中継先は、各リクエストをarchive側で認可する。
+  location = /_browser_auth {
+    internal;
+    proxy_pass https://localhost:3000/req/browser/authorize;
+    proxy_pass_request_body off;
+    proxy_set_header Content-Length "";
+    proxy_set_header Host $host;
+    proxy_set_header Cookie $http_cookie;
+    proxy_set_header Origin $http_origin;
+  }
+
+  location = /browser.html {
+    auth_request /_browser_auth;
+    root /home/user/archive/client/public;
+    try_files $uri =404;
+    add_header Cache-Control "no-store" always;
+    add_header Content-Security-Policy "default-src 'self'; script-src 'self'; style-src 'self'; connect-src 'self'; img-src 'self' data:; form-action 'self'; frame-ancestors 'self'" always;
+    add_header X-Frame-Options "SAMEORIGIN" always;
+    add_header X-Content-Type-Options "nosniff" always;
+    add_header Referrer-Policy "strict-origin-when-cross-origin" always;
+  }
+
+  # ブラウザーからの通信を、指定ポートの127.0.0.1へHTTP中継する。
+  # ポート範囲をlocationで検証し、外部ホストを指定できないようにする。
+  location ~ ^/browser/(?<browser_port>[1-9][0-9]?[0-9]?[0-9]?|[1-5][0-9][0-9][0-9][0-9]|6[0-4][0-9][0-9][0-9]|65[0-4][0-9][0-9]|655[0-2][0-9]|6553[0-5])(?<browser_path>/.*)?$ {
+    auth_request /_browser_auth;
+    set $browser_upstream_path $browser_path;
+    if ($browser_upstream_path = "") { set $browser_upstream_path /; }
+    # Browser用Cookieの後に送られるArchive認証Cookieを上流へ渡さない。
+    set $browser_forward_cookie $http_cookie;
+    if ($http_cookie ~ "^auth_token=[^;]*(; *csrf_token=[^;]*)?$") {
+      set $browser_forward_cookie "";
+    }
+    if ($http_cookie ~ "^(?<browser_cookie_prefix>.*); *auth_token=[^;]*(; *csrf_token=[^;]*)?$") {
+      set $browser_forward_cookie $browser_cookie_prefix;
+    }
+    proxy_pass http://127.0.0.1:$browser_port$browser_upstream_path$is_args$args;
+    proxy_http_version 1.1;
+    proxy_set_header Host 127.0.0.1:$browser_port;
+    proxy_set_header Origin http://127.0.0.1:$browser_port;
+    proxy_set_header Referer http://127.0.0.1:$browser_port$browser_upstream_path;
+    proxy_set_header Cookie $browser_forward_cookie;
+    proxy_set_header Upgrade $http_upgrade;
+    proxy_set_header Connection $http_connection;
+    proxy_read_timeout 3600s;
+    proxy_buffering off;
+    access_log off;
+    proxy_redirect ~^https?://(127\.0\.0\.1|localhost):[0-9]+(/.*)?$ /browser/$browser_port$2;
+    proxy_redirect ~^(/.*)$ /browser/$browser_port$1;
+    proxy_cookie_path / /browser/$browser_port/;
+    proxy_cookie_domain ~.* $host;
+    add_header Cache-Control "no-store" always;
+    add_header Strict-Transport-Security "max-age=31536000; includeSubDomains" always;
+    add_header X-Frame-Options "SAMEORIGIN" always;
+    add_header X-Content-Type-Options "nosniff" always;
+    add_header Referrer-Policy "strict-origin-when-cross-origin" always;
+  }
+
   location /req{ # サーバサイドへのプロキシ
     proxy_pass https://localhost:3000;
     proxy_http_version 1.1;

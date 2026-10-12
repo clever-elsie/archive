@@ -1,7 +1,9 @@
 #pragma once
 
 #include <string>
+#include <string_view>
 #include <cstdint>
+#include <array>
 #include <vector>
 #include <algorithm>
 #include <cctype>
@@ -9,7 +11,8 @@
 #include <utility>
 
 namespace CONFIG {
-inline constexpr std::uint64_t DEFAULT_SHARED_MEMO_AUTO_APPROVAL_LIMIT_BYTES = 1ULL << 30;
+inline constexpr std::array<std::string_view, 3> FUNCTION_NAMES = {
+    "viewer", "memo", "browser"};
 
 struct Params {
   int SESSION_TIMEOUT_MINUTES;
@@ -23,10 +26,11 @@ struct Params {
   std::string ALLOWED_HEADERS;
   std::string VIEWER_DIR;
   std::vector<std::string> VIEWER_PUB_LIST;
-  std::string USER_STORE_PATH = "users.json";
-  int VIEWER_SCAN_INTERVAL_SECONDS = 3 * 60 * 60;
-  std::uint64_t SHARED_MEMO_AUTO_APPROVAL_LIMIT_BYTES =
-      DEFAULT_SHARED_MEMO_AUTO_APPROVAL_LIMIT_BYTES;
+  std::string USER_STORE_PATH;
+  int VIEWER_SCAN_INTERVAL_SECONDS;
+  std::uint64_t SHARED_MEMO_AUTO_APPROVAL_LIMIT_BYTES;
+  std::vector<std::string> ENABLED_FUNCTIONS;
+  std::string BROWSER_NETWORK_POLICY;
 
   Params()=default;
   template<class STR1,class STR2,class STR3,class VEC,class STR4,class STR5,class STR6, class VEC2, class STR7>
@@ -44,6 +48,12 @@ struct Params {
 };
 // グローバル設定パラメータ
 inline Params params;
+
+inline bool function_enabled(std::string_view name) {
+  return std::ranges::any_of(
+      params.ENABLED_FUNCTIONS,
+      [name](const std::string& enabled) { return enabled == name; });
+}
 
 // 設定ファイル(param.json)からパラメータを読み込む関数
 bool load_params(const std::string& filepath = "config/param.json");

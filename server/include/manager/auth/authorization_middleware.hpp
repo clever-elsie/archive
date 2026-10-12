@@ -7,6 +7,7 @@
 #include <crow/json.h>
 
 #include <manager/auth/auth.hpp>
+#include <manager/config.hpp>
 #include <manager/users/manager.hpp>
 
 namespace MIDDLEWARE {
@@ -63,6 +64,9 @@ struct AuthorizationMiddleware {
       return true;
     if (path == "/req/viewer/random" && method == crow::HTTPMethod::GET)
       return true;
+    if (path == "/req/browser/authorize" &&
+        method == crow::HTTPMethod::GET)
+      return true;
     if (path.starts_with("/req/viewer/entries/") &&
         path.ends_with("/metadata") &&
         method == crow::HTTPMethod::PATCH)
@@ -78,6 +82,22 @@ struct AuthorizationMiddleware {
       return;
 
     const std::string_view path(req.url);
+    const bool disabled_feature =
+        (path.starts_with("/req/viewer/") &&
+         !CONFIG::function_enabled("viewer")) ||
+        (path == "/req/viewer" &&
+         !CONFIG::function_enabled("viewer")) ||
+        ((path.starts_with("/req/memo/") ||
+          path.starts_with("/req/shared-memo/")) &&
+         !CONFIG::function_enabled("memo")) ||
+        (path == "/req/browser/authorize" &&
+         !CONFIG::function_enabled("browser"));
+    if (disabled_feature) {
+      res = json_error(404, "この機能は無効です", "FUNCTION_DISABLED");
+      res.end();
+      return;
+    }
+
     if (path == "/req/user/register" &&
         req.method == crow::HTTPMethod::POST) {
       if (USER_MANAGER::get_user_manager().is_first_user())
