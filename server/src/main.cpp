@@ -34,6 +34,10 @@ int main(int argc, char* argv[]) {
 
 	crow::App<MIDDLEWARE::AuthMiddleware, MIDDLEWARE::AuthorizationMiddleware> app;
 	app.port(CONFIG::params.SERVER_PORT);
+	// アプリ本体はnginxの裏側に置く。既定でループバックだけに待ち受けさせ、
+	// nginxを通らない経路をネットワーク上に開かない。nginxはlocalhost:3000へ
+	// 中継するため、この設定でも配信経路は変わらない。
+	app.bindaddr("127.0.0.1");
 	app.ssl_file(CONFIG::params.SSL_CERT_PATH, CONFIG::params.SSL_KEY_PATH);
 	
 	AUTH::setup(app);

@@ -38,6 +38,10 @@ string get_current_timestamp();
 // ユーザーのメモディレクトリを作成
 bool ensure_user_directory(const string& username);
 
+// ディレクトリを所有者のみが読み書きできるようにする。
+// 既定のumaskに依存させず、以前に緩い権限で作られた領域も起動時に締め直す。
+bool make_private_directory(const filesystem::path& path);
+
 // ファイル名が一意かどうかをチェック
 bool is_filename_unique(const string& username, const string& filename);
 

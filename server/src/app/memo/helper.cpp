@@ -131,6 +131,16 @@ std::optional<std::filesystem::path> safe_user_memo_path(
   return candidate;
 }
 
+bool make_private_directory(const std::filesystem::path& path) {
+  std::error_code ec;
+  std::filesystem::permissions(
+    path,
+    std::filesystem::perms::owner_all,
+    std::filesystem::perm_options::replace,
+    ec);
+  return !ec;
+}
+
 bool ensure_user_directory(const std::string& username) {
   if (memo_base_path.empty() || username.empty() ||
       !valid_filename_component(username))
@@ -145,11 +155,11 @@ bool ensure_user_directory(const std::string& username) {
       return false;
     if (std::filesystem::exists(user_path, ec)) {
       return !ec && std::filesystem::is_directory(user_path, ec) &&
-             !ec && no_symlink(user_path);
+             !ec && no_symlink(user_path) && make_private_directory(user_path);
     }
     if (!std::filesystem::create_directory(user_path, ec) || ec)
       return false;
-    return no_symlink(user_path);
+    return no_symlink(user_path) && make_private_directory(user_path);
   } catch (...) {
     return false;
   }

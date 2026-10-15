@@ -2,6 +2,8 @@
 
 #include <iostream>
 
+#include <app/memo/helper.hpp>
+
 namespace MEMO{
 
 void setup(App& app){
@@ -20,6 +22,10 @@ void setup(App& app){
 		std::cerr << "Memo directory is unavailable: " << configured_root << std::endl;
 	} else {
 		MEMO::memo_base_path = root.string() + fs::path::preferred_separator;
+		// メモは私有データなので、既定のumaskに依存させない。
+		// 以前0755で作られた領域も起動時に締め直すため、古い環境でも残らない。
+		if (!MEMO::make_private_directory(root))
+			std::cerr << "Failed to set memo directory permissions: " << root << std::endl;
 	}
 
   CROW_ROUTE(app,"/req/memo/all")
