@@ -863,7 +863,14 @@ async function bootstrap() {
         ? await loadCollection(context.id, context.page || 0)
         : await loadRoot(context.page || 0);
     if (!loaded) return;
-    if (saved.search?.mode === 'random') runRandom();
+    // 外部からの deeplink: viewer.html?q=<検索語>（tag: / path: / 素語）。
+    // 判定ツールなど別 process から「この作者の一覧」へ飛ぶために使う（PREFERENCE_TRIAGE §6）。
+    const deep = new URLSearchParams(window.location.search).get('q');
+    if (deep) {
+      const box = document.querySelector('#search-input');
+      if (box) box.value = deep;
+      runSearch(deep, 0);
+    } else if (saved.search?.mode === 'random') runRandom();
     else if (saved.search?.mode === 'search' && saved.search.query) runSearch(saved.search.query, saved.search.page || 0);
     if (saved.selectedWorkId) await openWork(saved.selectedWorkId, saved.activeSetId);
     store.finishRestore();
