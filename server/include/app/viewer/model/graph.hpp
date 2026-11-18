@@ -17,13 +17,16 @@ inline constexpr std::uint32_t node_preview_flag = 1u;
 inline constexpr std::uint32_t node_standalone_media_flag = 1u << 1;
 inline constexpr std::uint32_t node_attached_media_flag = 1u << 2;
 inline constexpr std::uint32_t node_video_leaf_flag = 1u << 3;
+// edge Entryのうち、ファイルシステム上のsymlink由来のもの。
+// bind mount等で同じ実体を二度訪れた参照とは区別して表示する。
+inline constexpr std::uint32_t node_link_symlink_flag = 1u << 4;
 
 enum class NodeKind : std::uint8_t {
   collection,
   work,
   media_set,
   member,
-  edge
+  edge  // symlink由来の参照専用Entry。下位を持たず、alias_ofで正規Entryを指す。
 };
 
 struct Slice final {
@@ -41,6 +44,10 @@ struct NodeRecord final {
   std::uint32_t order = 0;
   std::int64_t updated_at = 0;
   EntryId preview_member_id = 0;
+  // NodeKind::edge（symlink由来のEntry）が指す正規Entryのid。
+  // 構築完了後に正規パスから遅延解決し、解決できない場合は0のまま残す。
+  // 他のKindでは常に0で、表示・到達の解決にだけ使う。
+  EntryId alias_of = 0;
   // Work/Collectionが直接・間接に保持するメディア種別の固定ビット集合。
   // MediaSet/Memberでは自身の種別だけを保持する。
   std::uint32_t media_mask = 0;

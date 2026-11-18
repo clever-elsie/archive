@@ -424,6 +424,8 @@ public:
     if (cancelled()) return;
     flush_file_aliases();
     if (cancelled()) return;
+    resolve_link_entries();
+    if (cancelled()) return;
     finalize_graph_impl(state_, stop_requested_);
     state_.ready = snapshot.complete && !cancelled() && state_.root != invalid_node;
   }
@@ -493,6 +495,9 @@ private:
                        [&](const auto& pending) { return removed_ids.contains(pending.parent_id); }),
         pending_file_aliases_.end());
     std::erase_if(canonical_files_, [&](const auto& item) { return removed_ids.contains(item.second); });
+    std::erase_if(canonical_entries_, [&](const auto& item) { return removed_ids.contains(item.second); });
+    // 巻き戻す範囲で作られた edge Entry の遅延解決待ちも捨てる。
+    std::erase_if(pending_links_, [&](const auto& pending) { return pending.node >= node; });
     std::erase_if(state_.arena.aliases, [&](const auto& alias) {
       if (!removed_ids.contains(alias.parent_id) && !removed_ids.contains(alias.canonical_id)) return false;
       used_ids_.erase(alias.id);
@@ -628,6 +633,9 @@ private:
       }
     }
     add_children(set_ref, members);
+    // 子ディレクトリから作ったSetは、そのディレクトリの正規パスでも引けるように
+    // する（symlink由来のEntryはディレクトリ単位で参照する）。
+    remember_canonical_entry(base_path.generic_string(), set_id);
     result.push_back(set_ref);
     return result;
   }
@@ -749,6 +757,44 @@ private:
     }
   }
 
+  // symlink由来のEntryは、正規Entryを指す参照ノードだけで表す。下位を持たせず、
+  // 参照先はグラフ構築完了後に正規パスから遅延解決する（走査中はまだ正規Entryが
+  // 構築されていない場合があるため）。
+  NodeRef build_link(const ObservedDirectory& directory, NodeRef parent) {
+    if (cancelled()) return invalid_node;
+    const EntryId id = claim_id(0, path_text(directory.relative_path) + ":link");
+    const NodeRef link = add_node(NodeKind::edge, id, parent, MediaType::unknown, directory.name,
+                                  directory.relative_path, directory.canonical_relative_path,
+                                  directory.updated_at);
+    if (link == invalid_node) return link;
+    if (directory.symlink) {
+      if (auto* link_node = state_.get(link)) link_node->flags |= node_link_symlink_flag;
+    }
+    pending_links_.push_back({link, directory.canonical_relative_path.generic_string(),
+                              directory.relative_path});
+    return link;
+  }
+
+  void remember_canonical_entry(std::string_view key, EntryId id) {
+    if (key.empty()) return;
+    canonical_entries_.try_emplace(std::string(key), id);
+  }
+
+  void resolve_link_entries() {
+    for (const auto& pending : pending_links_) {
+      if (cancelled()) break;
+      auto found = canonical_entries_.find(pending.canonical_key);
+      if (found == canonical_entries_.end()) found = canonical_files_.find(pending.canonical_key);
+      if (found == canonical_files_.end()) {
+        state_.diagnostics.push_back({ScanDiagnostic::Level::warning, pending.relative_path,
+                                      "symlink target entry is not in the graph"});
+        continue;
+      }
+      if (auto* node = state_.get(pending.node)) node->alias_of = found->second;
+    }
+    pending_links_.clear();
+  }
+
   NodeRef build_attached_media_work(NodeRef collection, const ObservedDirectory& directory,
                                     const ObservedFile& file) {
     if (cancelled()) return invalid_node;
@@ -804,6 +850,7 @@ private:
                                   directory.name, directory.relative_path, directory.canonical_relative_path,
                                   directory.updated_at);
     canonical_nodes_[key] = work;
+    remember_canonical_entry(key, id);
     state_.tags[id] = directory.tags;
     for (const auto& tag : directory.legacy_info_tags)
       if (std::ranges::find(state_.tags[id], tag) == state_.tags[id].end()) state_.tags[id].push_back(tag);
@@ -818,8 +865,9 @@ private:
     const auto append_directory_sets = [&](const ObservedDirectory& child) -> void {
       if (cancelled()) return;
       if (child.alias_only) {
-        const auto found = canonical_nodes_.find(child.canonical_relative_path.generic_string());
-        if (found != canonical_nodes_.end()) add_alias(child, state_.get(found->second)->id, id);
+        // 実体は正規パス側にある。ここには参照だけを置き、解決は構築後に行う。
+        const auto link = build_link(child, work);
+        if (link != invalid_node) sets.push_back(link);
         return;
       }
       append_media_sets_for_directory(work, id, child, sets, child.name);
@@ -830,6 +878,14 @@ private:
       if (std::ranges::any_of(child.children, has_media_in_subtree)) {
         state_.diagnostics.push_back({ScanDiagnostic::Level::warning, child.relative_path,
                                       "nested media directory is ignored; media directories must be direct Work children"});
+      }
+      // メディア葉をMediaSetへまとめる場合、その中のsymlinkはMediaSetの子に
+      // なれない（MediaSetの子はMemberのみ）。失わずに警告する。
+      for (const auto& grandchild : child.children) {
+        if (cancelled()) return;
+        if (!grandchild.alias_only) continue;
+        state_.diagnostics.push_back({ScanDiagnostic::Level::warning, grandchild.relative_path,
+                                      "symlink inside a media directory is ignored; links are kept on Work and Collection only"});
       }
     };
     for (const auto& child : directory.children) {
@@ -878,6 +934,7 @@ private:
                                         directory.name, directory.relative_path, directory.canonical_relative_path,
                                         directory.updated_at);
     canonical_nodes_[key] = collection;
+    remember_canonical_entry(key, id);
     state_.tags[id] = directory.tags;
     for (const auto& tag : directory.legacy_info_tags)
       if (std::ranges::find(state_.tags[id], tag) == state_.tags[id].end()) state_.tags[id].push_back(tag);
@@ -891,8 +948,10 @@ private:
     for (const auto& child : directory.children) {
       if (cancelled()) return invalid_node;
       if (child.alias_only) {
-        const auto found = canonical_nodes_.find(child.canonical_relative_path.generic_string());
-        if (found != canonical_nodes_.end()) add_alias(child, state_.get(found->second)->id, id);
+        // symlink由来のEntryは下を持たない。正規Entryへの参照を子として残し、
+        // 参照先の解決はグラフ構築完了後に行う。
+        const auto link = build_link(child, collection);
+        if (link != invalid_node) children.push_back(link);
         continue;
       }
       if (is_work_directory(child)) {
@@ -924,8 +983,19 @@ private:
   std::set<EntryId> used_ids_;
   std::unordered_map<std::string, NodeRef> canonical_nodes_;
   std::unordered_map<EntryId, NodeRef> persisted_nodes_;
+  // Work/Collectionと、子ディレクトリから作ったMediaSetの正規パス索引。
+  // symlink由来のedge Entryの遅延解決に使う。
+  std::unordered_map<std::string, EntryId> canonical_entries_;
   std::unordered_map<std::string, EntryId> canonical_files_;
   std::vector<PendingFileAlias> pending_file_aliases_;
+
+  struct PendingLink final {
+    NodeRef node = invalid_node;
+    std::string canonical_key;
+    std::filesystem::path relative_path;
+  };
+
+  std::vector<PendingLink> pending_links_;
   const std::atomic_bool* stop_requested_ = nullptr;
 };
 

@@ -34,6 +34,14 @@ std::uint32_t visible_media_mask(const Manager& manager, const GraphState& state
                                  NodeRef ref, bool administrator) {
   const auto* node = state.get(ref);
   if (!node || !manager.can_access(state, ref, administrator)) return 0;
+  // symlink由来のedgeは、参照先Entryの種別要約をそのまま使う。参照先の解決は
+  // ここで行い、GraphStateには正規パスだけを持たせておく。
+  if (node->kind == NodeKind::edge) {
+    if (node->alias_of == 0) return 0;
+    const auto target = state.index.find(node->alias_of);
+    if (target == state.index.end() || target->second.node == invalid_node) return 0;
+    return visible_media_mask(manager, state, target->second.node, administrator);
+  }
   if (node->kind == NodeKind::media_set || node->kind == NodeKind::member)
     return node->media_mask;
   std::uint32_t result = 0;
@@ -110,6 +118,30 @@ crow::json::wvalue node_json(const Manager& manager, const GraphState& state, No
   result["capabilities"]["read"] = true;
   result["capabilities"]["edit_tags"] = administrator &&
       (node->kind == NodeKind::work || node->kind == NodeKind::collection) && !attached_media;
+  if (node->kind == NodeKind::edge) {
+    // symlink由来のEntryは自身に中身がない。参照先はここで解決し、一覧から
+    // そのまま開けるようにする（グラフには正規パスだけを持たせてある）。
+    const auto target = node->alias_of != 0 ? state.index.find(node->alias_of) : state.index.end();
+    const auto* target_node = (target != state.index.end() && target->second.node != invalid_node)
+        ? state.get(target->second.node)
+        : nullptr;
+    result["edge_kind"] = target_node ? "symlink_alias" : "unresolved_alias";
+    result["alias_of"] = id_value(node->alias_of);
+    if (target_node) result["alias_kind"] = kind_name(target_node->kind);
+    media_types_json(visible_media_mask(manager, state, ref, administrator), result["media_types"]);
+    if (target_node && target_node->preview_member_id != 0) {
+      const auto preview = state.index.find(target_node->preview_member_id);
+      if (preview != state.index.end() && preview->second.node != invalid_node &&
+          manager.can_access(state, preview->second.node, administrator))
+        result["preview_member_id"] = id_value(target_node->preview_member_id);
+    }
+    if (administrator) {
+      result["source_path"] = string_value(state, node->relative_path);
+      result["canonical_path"] = string_value(state, node->canonical_relative_path);
+    }
+    result["capabilities"]["read"] = target_node != nullptr;
+    return result;
+  }
   if (node->kind == NodeKind::work || node->kind == NodeKind::collection) {
     media_types_json(visible_media_mask(manager, state, ref, administrator), result["media_types"]);
     // Collectionは構築時の逆伝播で子孫の画像Memberを指す。プレビューMemberが

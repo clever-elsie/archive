@@ -467,6 +467,14 @@ bool contains_query(const GraphState& state, const NodeRecord& node, std::string
 bool matches_filter(const GraphState& state, NodeRef ref, std::string_view filter) {
   const auto* node = state.get(ref);
   if (!node) return false;
+  // symlink由来のedgeは自身の属性を持たないため、参照先Entryで判定する。
+  // 参照先は正規パスなので連鎖は起こらないが、安全のため段数は数える。
+  for (int hops = 0; node->kind == NodeKind::edge && hops < 8; ++hops) {
+    const auto target = node->alias_of != 0 ? state.index.find(node->alias_of) : state.index.end();
+    if (target == state.index.end() || target->second.node == invalid_node) return false;
+    node = state.get(target->second.node);
+    if (!node) return false;
+  }
   if (filter.empty() || filter == "all") return true;
   if (filter == "images") filter = "image";
   else if (filter == "movies") filter = "video";

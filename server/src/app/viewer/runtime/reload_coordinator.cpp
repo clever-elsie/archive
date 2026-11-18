@@ -62,10 +62,13 @@ bool Manager::perform_reload() {
     const auto snapshot = Scanner::scan(root_, &stop_requested_);
     for (const auto& diagnostic : snapshot.diagnostics) {
       const auto path = diagnostic.relative_path.generic_string();
-      if (diagnostic.level == ScanDiagnostic::Level::error)
+      // CROW_LOG_*マクロはif文へ展開される。if/elseで分岐させる場合は必ず{}で
+      // 囲む。elseをマクロ内のifへ結合させると、warningレベルが一度も出力されない。
+      if (diagnostic.level == ScanDiagnostic::Level::error) {
         CROW_LOG_ERROR << "viewer scan: " << path << ": " << diagnostic.message;
-      else
+      } else {
         CROW_LOG_WARNING << "viewer scan: " << path << ": " << diagnostic.message;
+      }
     }
     if (!snapshot.complete) return abort_reload();
     build_graph(candidate, root_, snapshot, &stop_requested_);

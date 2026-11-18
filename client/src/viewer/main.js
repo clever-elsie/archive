@@ -84,10 +84,12 @@ function listOptions(name, page = 0, filterOverride) {
 
 function directoryPageData(data, page = 0) {
   const allItems = Array.isArray(data?.items) ? data.items : [];
-  // Collectionはサムネイル付きカード化されたため、ページ枠を消費する。
-  // 以前はナビゲーション用ディレクトリを全ページに常時表示し、葉のみを
-  // ページ数で区切っていたが、その方法だとpageRowsの設定件数と実際の
-  // 表示件数が一致しなくなる（サムネイルを持つCollectionの子一覧など）。
+  // 一覧の件数はEntryの種類で分けない。APIが返した並び順をそのまま使い、
+  // 表示行数と列数から作ったページサイズで切り替えるだけにする。
+  // ディレクトリとメディアの区別は並び順では表現しない。Collectionは
+  // サムネイル付きカード化されたため、ナビゲーション用ディレクトリを
+  // 全ページに常時表示する旧設計ではpageRowsの設定件数と表示件数が
+  // 一致しなくなった。
   const requestedLimit = calculateListSize('browse', {
     pageRows: store.state.browse.pageRows,
     allowUnlimited: true
@@ -219,9 +221,16 @@ function handleError(error, operation, { rootFallback = true, keepView = true } 
 }
 
 async function fetchCollectionData(id, page, signal, listName = 'browse', filterOverride) {
-  const entry = String(id) === '0'
+  let entry = String(id) === '0'
     ? await viewerApi.getRoot(signal, { includeHidden: includeHidden() })
     : await viewerApi.getEntry(id, signal, { includeHidden: includeHidden() });
+  // symlink由来のEntry（edge）のidを直接渡された場合の保険。一覧から開く
+  // 通常経路では参照先の種別に応じた開き方をするため、ここを通らない。
+  for (let hops = 0; entry?.kind === 'edge' && entry.alias_kind === 'collection' && hops < 4; ++hops) {
+    const next = entry.alias_of && String(entry.alias_of) !== '0' ? entry.alias_of : null;
+    if (!next) break;
+    entry = await viewerApi.getEntry(next, signal, { includeHidden: includeHidden() });
+  }
   const children = await viewerApi.getChildren(entry.id, {
     ...listOptions(listName, 0, filterOverride),
     page: 0,
@@ -422,6 +431,16 @@ async function openWork(workOrId, preferredSetId = null, preferredMemberId = nul
   const operation = store.beginOperation('work');
   try {
     const work = await viewerApi.getEntry(id, operation.signal, { includeHidden: includeHidden() });
+    // symlink由来のEntry（edge）を開いた場合は、参照先Entry側を開き直す。
+    if (work?.kind === 'edge') {
+      const aliasOf = work.alias_of && String(work.alias_of) !== '0' ? String(work.alias_of) : '';
+      if (!aliasOf) return;
+      if (work.alias_kind === 'collection') return loadCollection(aliasOf);
+      if (work.alias_kind === 'media_set') return openSet(aliasOf, null, preferredMemberEdge);
+      if (work.alias_kind === 'member') return openMember(aliasOf);
+      return openWork(aliasOf, preferredSetId, preferredMemberId, preferredMemberEdge,
+                      preferredSetMediaType, preferredSetEdge);
+    }
     const parentId = work.parent_id && String(work.parent_id) !== '0' ? work.parent_id : '0';
     const [parent, sets] = await Promise.all([
       fetchCollectionData(parentId, store.state.collection.page, operation.signal, 'collection'),
@@ -668,7 +687,18 @@ async function openMember(memberOrId) {
       return;
     }
   }
-  if (!member || member.kind !== 'member') return;
+  if (!member) return;
+  // symlink由来のEntry（edge）を渡された場合は、参照先側を開き直す。
+  if (member.kind === 'edge') {
+    const aliasOf = member.alias_of && String(member.alias_of) !== '0' ? member.alias_of : '';
+    if (!aliasOf) return;
+    if (member.alias_kind === 'member') return openMember(aliasOf);
+    if (member.alias_kind === 'media_set') return openSet(aliasOf);
+    if (member.alias_kind === 'work') return openWork(aliasOf);
+    if (member.alias_kind === 'collection') return loadCollection(aliasOf);
+    return;
+  }
+  if (member.kind !== 'member') return;
 
   const activeSetMatches = String(store.state.activeSet?.id || '') === String(member.parent_id || '');
   if (!activeSetMatches) {
@@ -1067,6 +1097,16 @@ function handleClick(event) {
     );
   }
   if (action === 'open-member') return openMember(target.dataset.memberId || target.dataset.entryId);
+  if (action === 'open-edge') {
+    // symlink由来のEntryは一覧にはリンクとして出ている。押したら解決先の種別で開く。
+    const aliasOf = target.dataset.aliasOf;
+    if (!aliasOf || aliasOf === '0') return;
+    const aliasKind = target.dataset.aliasKind;
+    if (aliasKind === 'collection') return loadCollection(aliasOf);
+    if (aliasKind === 'media_set') return openSet(aliasOf, null, target.dataset.memberEdge || 'first');
+    if (aliasKind === 'member') return openMember(aliasOf);
+    return openWork(aliasOf, null, null, target.dataset.memberEdge || 'first', null, 'first');
+  }
   if (action === 'root') return loadRoot();
   if (action === 'current-directory') return loadCurrentDirectory();
   if (action === 'back') {

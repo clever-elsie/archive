@@ -34,6 +34,23 @@ bool cancelled(const std::atomic_bool* stop_requested) {
   return stop_requested && stop_requested->load(std::memory_order_acquire);
 }
 
+ObservedDirectory make_link_entry(const fs::path& entry_relative, const fs::path& canonical_rel,
+                                  std::int64_t updated_at) {
+  // symlinkは下をwalkしない。リンク元の位置に残すのはEntryの名前と解決先パス
+  // だけでよく、正規Entryとの対応付けはグラフ構築後に遅延解決する。
+  // 下をwalkすると、親や自分自身へ戻るsymlinkで探索が止まらなくなるうえ、
+  // 同じ実体が複数箇所に登録されて正規Entryの位置が入れ替わる。
+  ObservedDirectory link;
+  link.relative_path = entry_relative;
+  link.canonical_relative_path = canonical_rel;
+  link.name = entry_relative.filename().generic_string();
+  link.sort_key = ordering::sort_key(link.name);
+  link.updated_at = updated_at;
+  link.symlink = true;
+  link.alias_only = true;
+  return link;
+}
+
 ObservedDirectory scan_directory(
     const fs::path& root,
     const fs::path& root_canonical,
@@ -55,6 +72,9 @@ ObservedDirectory scan_directory(
   result.symlink = symlink;
 
   const auto canonical_key = canonical_relative.generic_string();
+  // symlinkはここへ来ない（呼び出し側でEntryだけを記録して降りない）。
+  // したがってこの検査はbind mount等、実ディレクトリを同じ正規パスで
+  // 二度訪れた場合だけのガードになる。
   if (!visited.insert(canonical_key).second) {
     result.alias_only = true;
     return result;
@@ -91,9 +111,22 @@ ObservedDirectory scan_directory(
     }
     const auto canonical_rel = fs::relative(canonical, root_canonical, ec).lexically_normal();
     if (ec) continue;
+    if (scan::is_metadata_file(entry_path)) continue;
 
     const bool directory = fs::is_directory(canonical, ec);
     ec.clear();
+
+    if (entry_symlink) {
+      if (!directory && !fs::is_regular_file(canonical, ec)) {
+        ec.clear();
+        diagnostics.push_back({ScanDiagnostic::Level::warning, entry_relative,
+                               "symlink target is neither a directory nor a regular file"});
+        continue;
+      }
+      result.children.push_back(make_link_entry(entry_relative, canonical_rel, file_time(entry_path)));
+      continue;
+    }
+
     if (directory) {
       result.children.push_back(scan_directory(root, root_canonical, entry_path, entry_relative, canonical_rel,
                                                entry_symlink, visited, visited_files, diagnostics, stop_requested));
@@ -107,7 +140,6 @@ ObservedDirectory scan_directory(
       diagnostics.push_back({ScanDiagnostic::Level::warning, entry_relative, "hardlink ignored"});
       continue;
     }
-    if (scan::is_metadata_file(entry_path)) continue;
     bool archive = false;
     const auto type = scan::classify(entry_path, archive);
     if (type == MediaType::unknown) {
@@ -115,6 +147,7 @@ ObservedDirectory scan_directory(
       diagnostics.push_back({ScanDiagnostic::Level::warning, entry_relative, "unsupported file ignored"});
       continue;
     }
+    // bind mountなど、symlink以外で同じ実体を二度訪れた場合だけalias扱いにする。
     const bool alias_only = !visited_files.insert(canonical_rel.generic_string()).second;
     result.files.push_back({entry_relative, canonical_rel, entry_path.filename().generic_string(), type,
                             file_time(canonical), entry_symlink, alias_only, archive});
@@ -124,8 +157,9 @@ ObservedDirectory scan_directory(
 
   // 旧Info実装と同様、既知のメディアも有効な子も持たない実ディレクトリは
   // 構造上の子として扱わない。空の子を残すと、メディアを持つ親まで葉で
-  // なくなり、Work判定を誤ってCollection側へ送ってしまう。alias_onlyは
-  // 実体が別の正規Entryにあるため、管理者向けの隠蔽情報として残す。
+  // なくなり、Work判定を誤ってCollection側へ送ってしまう。alias_onlyの子
+  // （symlink由来のEntry）は自身に中身がないが、正規Entryへ至る参照として
+  // 残す。
   std::erase_if(result.children, [](const ObservedDirectory& child) {
     return !child.alias_only && child.files.empty() && child.children.empty();
   });

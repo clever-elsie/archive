@@ -50,7 +50,11 @@ function createPreviewImage(src, alt) {
 }
 
 function createPreview(entry) {
-  if ((entry?.kind === 'work' || entry?.kind === 'media_set' || entry?.kind === 'collection') && entry.preview_member_id) {
+  // edge（symlink由来の参照Entry）は、解決先のMemberをプレビューとして使う。
+  // collectionは構築時の逆伝播で子孫の画像Memberをpreview_member_idに持つ。
+  const previewKind = entry?.kind === 'work' || entry?.kind === 'media_set' ||
+    entry?.kind === 'collection' || entry?.kind === 'edge';
+  if (previewKind && entry.preview_member_id) {
     return createPreviewImage(
       `/req/viewer/content/${encodeURIComponent(entry.preview_member_id)}`,
       displayName(entry)
@@ -68,6 +72,15 @@ function setEntryAction(button, entry, action, selected) {
   button.dataset.entryId = String(entry.id);
   if (entry.kind === 'member') button.dataset.memberId = String(entry.id);
   if (entry.kind === 'media_set') button.dataset.setId = String(entry.id);
+  if (entry.kind === 'edge') {
+    // 参照先のEntryを開く。解決できないリンク（正規Entryが存在しない）は押下しない。
+    button.dataset.aliasOf = String(entry.alias_of || '');
+    button.dataset.aliasKind = String(entry.alias_kind || '');
+    if (!entry.alias_of || String(entry.alias_of) === '0') {
+      button.disabled = true;
+      button.title = 'リンク先のEntryが見つかりません';
+    }
+  }
   if (selected) button.classList.add('selected');
 }
 
@@ -96,6 +109,7 @@ function entryAction(entry) {
   if (entry?.kind === 'collection') return 'open-collection';
   if (entry?.kind === 'media_set') return 'open-set';
   if (entry?.kind === 'member') return 'open-member';
+  if (entry?.kind === 'edge') return 'open-edge';
   return 'open-entry';
 }
 

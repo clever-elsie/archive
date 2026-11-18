@@ -21,6 +21,8 @@ export function groupLabel(entry) {
   if (entry?.kind === 'work') return '作品';
   if (entry?.kind === 'media_set') return mediaLabel(entry.media_type);
   if (entry?.kind === 'member') return mediaLabel(entry.media_type);
+  // symlink由来の参照Entry。実体は正規Entry側にあり、ここから辿る。
+  if (entry?.kind === 'edge') return 'リンク';
   return 'Entry';
 }
 
