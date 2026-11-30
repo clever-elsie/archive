@@ -307,9 +307,14 @@ export class ViewerStore {
       collection: {
         ...this.state.collection,
         items: collectionData?.items || [],
+        allItems: Array.isArray(collectionData?.all_items)
+          ? collectionData.all_items
+          : (collectionData?.items || []),
         page: Number(collectionData?.page || 0),
         limit: Number(collectionData?.limit || this.state.collection.limit),
         total: Number(collectionData?.total || 0),
+        pageLimit: Number(collectionData?.page_limit ?? collectionData?.limit ?? this.state.collection.limit) || 1,
+        pageTotal: Number(collectionData?.page_total ?? collectionData?.total ?? 0),
         hasNext: Boolean(collectionData?.has_next),
         loading: false,
         error: null

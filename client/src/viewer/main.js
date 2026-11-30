@@ -189,6 +189,40 @@ function showMediaSetPage(page = 0) {
   });
 }
 
+// Work画面のCollection一覧も、ディレクトリ一覧・MediaSet一覧と同じ局所ページングを
+// 適用する。childrenはall=1で全件取得してから、表示行数と列数から作ったページ
+// サイズで切る。選択中Work自身は表示スライスから除外し、枠の数と表示件数を一致
+// させる（render.js側の除外は既存表示の保険として残す）。all_itemsは選択中Workを
+// 含んだ全兄弟として保持し、画像Workの前後 navigation（imageWorks）の範囲を
+// ページングで狭めない。
+function collectionPageData(data, page = 0, excludeId = '') {
+  const sourceItems = Array.isArray(data?.items) ? data.items : [];
+  const visibleItems = sourceItems.filter(item => !excludeId || String(item.id) !== String(excludeId));
+  const requestedLimit = calculateListSize('collection', {
+    pageRows: store.state.browse.pageRows,
+    allowUnlimited: true
+  });
+  const pageLimit = Number.isFinite(requestedLimit)
+    ? requestedLimit
+    : Math.max(1, visibleItems.length);
+  const totalPages = Math.ceil(visibleItems.length / pageLimit);
+  const currentPage = totalPages
+    ? Math.min(pageIndex(page), totalPages - 1)
+    : 0;
+  const start = currentPage * pageLimit;
+  return {
+    ...data,
+    all_items: sourceItems,
+    items: visibleItems.slice(start, start + pageLimit),
+    page: currentPage,
+    limit: pageLimit,
+    total: visibleItems.length,
+    page_limit: pageLimit,
+    page_total: visibleItems.length,
+    has_next: currentPage < totalPages - 1
+  };
+}
+
 function clearRetryTimer() {
   if (retryTimer !== null) {
     window.clearTimeout(retryTimer);
@@ -467,7 +501,7 @@ async function openWork(workOrId, preferredSetId = null, preferredMemberId = nul
     );
     store.commitWork(
       work,
-      parent.children,
+      collectionPageData(parent.children, store.state.collection.page, work.id),
       mediaSetPageData(sets, 0),
       members,
       activeSet,
@@ -488,14 +522,18 @@ async function refreshCollectionList(page = 0) {
     const parentId = work.parent_id && String(work.parent_id) !== '0' ? work.parent_id : '0';
     const parent = await fetchCollectionData(parentId, page, operation.signal, 'collection');
     if (!operation.isCurrent()) return;
+    const paged = collectionPageData(parent.children, page, work.id);
     store.patch({
       collection: {
         ...store.state.collection,
-        items: parent.children.items || [],
-        page: Number(parent.children.page || 0),
-        limit: Number(parent.children.limit || store.state.collection.limit),
-        total: Number(parent.children.total || 0),
-        hasNext: Boolean(parent.children.has_next),
+        items: paged.items,
+        allItems: paged.all_items,
+        page: paged.page,
+        limit: paged.limit,
+        total: paged.total,
+        pageLimit: paged.page_limit,
+        pageTotal: paged.page_total,
+        hasNext: Boolean(paged.has_next),
         loading: false,
         error: null
       },

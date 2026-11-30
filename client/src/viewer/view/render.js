@@ -289,7 +289,12 @@ function imageMediaSets(state) {
 }
 
 function imageWorks(state) {
-  return (state.collection.items || []).filter(isImageWork);
+  // 画像Workの前後 navigationはページング前の全兄弟を対象にする。
+  // 表示一覧がページ分割されても、移動範囲が現在ページに閉じないため。
+  const works = Array.isArray(state.collection.allItems)
+    ? state.collection.allItems
+    : (state.collection.items || []);
+  return works.filter(isImageWork);
 }
 
 export function createRenderer(root = document, callbacks = {}) {
@@ -671,20 +676,19 @@ export function createRenderer(root = document, callbacks = {}) {
     const collectionItems = state.selectedWork
       ? state.collection.items.filter(item => String(item.id) !== String(state.selectedWork.id))
       : [];
+    // ページング済みの値はmain.jsのcollectionPageDataで確定済み。ここで
+    // limit=全件 lengthへ上書きすると表示制限が消えるため、状態をそのまま使う。
+    // 選択中Work除外の保険（旧経路）はitems側だけにかける。
     const collectionView = {
       ...state.collection,
-      items: collectionItems,
-      total: collectionItems.length,
-      limit: Math.max(1, collectionItems.length),
-      page: 0,
-      hasNext: false
+      items: collectionItems
     };
     const workParentId = state.selectedWork?.parent_id == null ? '0' : String(state.selectedWork.parent_id);
     const collectionIsAlreadyContent = browseLocationId(state) === workParentId;
-    const showCollection = Boolean(state.selectedWork && collectionItems.length && !collectionIsAlreadyContent);
+    const showCollection = Boolean(state.selectedWork && state.collection.total && !collectionIsAlreadyContent);
     setHidden(refs.collectionSection, !showCollection);
     if (showCollection) {
-      refs.collectionCount.textContent = `${collectionItems.length}件`;
+      refs.collectionCount.textContent = `${state.collection.total}件`;
       renderList(refs.collectionList, collectionItems, 'Collectionの内容はありません', entry => entry.kind === 'work' ? 'open-work' : 'open-collection');
       renderPagination(refs.collectionPagination, 'collection', collectionView);
     } else {
