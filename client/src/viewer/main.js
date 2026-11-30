@@ -84,31 +84,31 @@ function listOptions(name, page = 0, filterOverride) {
 
 function directoryPageData(data, page = 0) {
   const allItems = Array.isArray(data?.items) ? data.items : [];
-  // Navigation directories remain visible on every page; only leaf entries
-  // consume the configured page size.
-  const leaves = allItems.filter(item => item?.kind !== 'collection');
+  // Collectionはサムネイル付きカード化されたため、ページ枠を消費する。
+  // 以前はナビゲーション用ディレクトリを全ページに常時表示し、葉のみを
+  // ページ数で区切っていたが、その方法だとpageRowsの設定件数と実際の
+  // 表示件数が一致しなくなる（サムネイルを持つCollectionの子一覧など）。
   const requestedLimit = calculateListSize('browse', {
     pageRows: store.state.browse.pageRows,
     allowUnlimited: true
   });
   const pageLimit = Number.isFinite(requestedLimit)
     ? requestedLimit
-    : Math.max(1, leaves.length);
-  const totalPages = Math.ceil(leaves.length / pageLimit);
+    : Math.max(1, allItems.length);
+  const totalPages = Math.ceil(allItems.length / pageLimit);
   const currentPage = totalPages
     ? Math.min(pageIndex(page), totalPages - 1)
     : 0;
   const start = currentPage * pageLimit;
-  const visibleLeaves = new Set(leaves.slice(start, start + pageLimit));
   return {
     ...data,
     all_items: allItems,
-    items: allItems.filter(item => item?.kind === 'collection' || visibleLeaves.has(item)),
+    items: allItems.slice(start, start + pageLimit),
     page: currentPage,
     limit: pageLimit,
     total: allItems.length,
     page_limit: pageLimit,
-    page_total: leaves.length,
+    page_total: allItems.length,
     has_next: currentPage < totalPages - 1
   };
 }

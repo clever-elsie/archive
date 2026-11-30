@@ -50,7 +50,7 @@ function createPreviewImage(src, alt) {
 }
 
 function createPreview(entry) {
-  if ((entry?.kind === 'work' || entry?.kind === 'media_set') && entry.preview_member_id) {
+  if ((entry?.kind === 'work' || entry?.kind === 'media_set' || entry?.kind === 'collection') && entry.preview_member_id) {
     return createPreviewImage(
       `/req/viewer/content/${encodeURIComponent(entry.preview_member_id)}`,
       displayName(entry)
@@ -91,10 +91,6 @@ function createEntryCard(entry, action, { selected = false } = {}) {
   return card;
 }
 
-function createDirectoryButton(entry, action, { selected = false } = {}) {
-  return createEntryButton(entry, action, { selected });
-}
-
 function entryAction(entry) {
   if (entry?.kind === 'work') return 'open-work';
   if (entry?.kind === 'collection') return 'open-collection';
@@ -112,9 +108,9 @@ function renderList(container, entries, emptyText, actionFor, selectedId = '') {
   for (const entry of entries) {
     const action = actionFor(entry);
     const options = { selected: String(entry.id) === String(selectedId) };
-    container.append(entry.kind === 'collection'
-      ? createDirectoryButton(entry, action, options)
-      : createEntryCard(entry, action, options));
+    // Collectionはpreview_member_id（サーバー側の逆伝播で子孫の画像）があれば
+    // カード化し、無ければcreateEntryCard内のフォールバックで従来通りボタン表示する。
+    container.append(createEntryCard(entry, action, options));
   }
 }
 

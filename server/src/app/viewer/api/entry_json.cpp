@@ -112,7 +112,9 @@ crow::json::wvalue node_json(const Manager& manager, const GraphState& state, No
       (node->kind == NodeKind::work || node->kind == NodeKind::collection) && !attached_media;
   if (node->kind == NodeKind::work || node->kind == NodeKind::collection) {
     media_types_json(visible_media_mask(manager, state, ref, administrator), result["media_types"]);
-    if (node->kind == NodeKind::work && node->preview_member_id != 0) {
+    // Collectionは構築時の逆伝播で子孫の画像Memberを指す。プレビューMemberが
+    // アクセス不能な場合は他候補へフォールバックせず、単にサムネイル無しになる。
+    if (node->preview_member_id != 0) {
       const auto preview = state.index.find(node->preview_member_id);
       if (preview != state.index.end() && preview->second.node != invalid_node &&
           manager.can_access(state, preview->second.node, administrator))

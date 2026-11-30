@@ -286,6 +286,38 @@ void finalize_graph_impl(GraphState& state, const std::atomic_bool* stop_request
     }
   }
 
+  // Collectionへサムネイルを逆伝播する。Arenaのノードは親が先に追加されるため、
+  // 有効なchild_refsの子refは常に親refより大きい。添え字の降順に1周すれば、
+  // 各ノードは確定済みの子部分木の値だけを読み、再帰なく根まで届く。
+  // Workのサムネイルは直接画像ディレクトリのみという既存契約は変更しないため、
+  // Workへは書き戻さず、採用値はこの一時配列に保持してCollectionがWork配下の
+  // MediaSetのプレビューを透過的に拾えるようにする。採用はchild_refs順（スキャン時
+  // にパス順へソート済み）で最初の画像で、再構築間でも決定的に安定する。
+  std::vector<EntryId> inherited_preview(state.arena.nodes.size(), 0);
+  for (std::size_t index = state.arena.nodes.size(); index-- > 0;) {
+    if (cancelled()) return;
+    auto& node = state.arena.nodes[index];
+    EntryId candidate = 0;
+    if (node.kind == NodeKind::member) {
+      if (node.media_type == MediaType::image) candidate = node.id;
+    } else {
+      candidate = node.preview_member_id;
+    }
+    if (candidate == 0) {
+      const auto begin = static_cast<std::size_t>(node.first_child);
+      const auto end = begin + node.child_count;
+      if (begin > state.arena.child_refs.size() || end > state.arena.child_refs.size()) return;
+      for (std::size_t child_index = begin; candidate == 0 && child_index < end; ++child_index) {
+        const auto child = state.arena.child_refs[child_index];
+        if (child <= index || child >= state.arena.nodes.size()) continue;
+        candidate = inherited_preview[child];
+      }
+    }
+    inherited_preview[index] = candidate;
+    if (node.kind == NodeKind::collection && node.preview_member_id == 0)
+      node.preview_member_id = candidate;
+  }
+
   for (auto& cache : state.media_page_cache) cache.clear();
   const auto add_target = [&](NodeRef ref) {
     const auto* node = state.get(ref);
