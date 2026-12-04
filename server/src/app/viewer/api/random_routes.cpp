@@ -23,11 +23,31 @@ void register_random_routes(App& app) {
       constexpr bool administrator = true;
       const auto filter = req.url_params.get("filter");
       const auto filter_text = filter ? std::string_view(filter) : std::string_view("all");
-      std::vector<NodeRef> works = view.state().media_page_cache[media_cache_index(filter_text)];
-      std::erase_if(works, [&](NodeRef ref) {
-        return !matches_filter(view.state(), ref, filter_text) ||
-               !manager.can_access(view.state(), ref, administrator);
-      });
+      const auto* query = req.url_params.get("query");
+      const auto query_text = query ? std::string_view(query) : std::string_view();
+      std::vector<NodeRef> works;
+      if (!query_text.empty()) {
+        // 検索欄のキーワード指定があるとき、ランダムは検索一致集合の中から選ぶ。
+        // 検索本体（search_routes）と同じ全ノード走査で、media_page_cacheは使わない。
+        const auto parsed_query = parse_search_query(query_text);
+        if (!parsed_query)
+          return error_response(req, 400, "INVALID_QUERY", "query syntax is invalid");
+        for (NodeRef ref = 0; ref < view.state().arena.nodes.size(); ++ref) {
+          const auto* node = view.node(ref);
+          if (!node || node->kind != NodeKind::work ||
+              (node->flags & node_attached_media_flag) != 0) continue;
+          if (!matches_filter(view.state(), ref, filter_text) ||
+              !manager.can_access(view.state(), ref, administrator) ||
+              !matches_query(view.state(), *node, *parsed_query)) continue;
+          works.push_back(ref);
+        }
+      } else {
+        works = view.state().media_page_cache[media_cache_index(filter_text)];
+        std::erase_if(works, [&](NodeRef ref) {
+          return !matches_filter(view.state(), ref, filter_text) ||
+                 !manager.can_access(view.state(), ref, administrator);
+        });
+      }
 
       std::mt19937_64 random(std::random_device{}());
       std::shuffle(works.begin(), works.end(), random);

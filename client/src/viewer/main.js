@@ -830,14 +830,23 @@ function runSearch(query, page = 0) {
     });
 }
 
-function runRandom() {
+function currentSearchQuery() {
+  const input = document.querySelector('#search-input');
+  return (input?.value || '').replace(/　/g, ' ').trim();
+}
+
+function runRandom(queryOverride) {
+  // 検索欄にキーワードがあるとき、ランダムは検索一致集合の中から取り出す。
+  // 復元・更新後の再実行では検索欄が空のことがあるため、引数で検索語を渡せるようにする。
+  const text = queryOverride === undefined ? currentSearchQuery() : queryOverride;
   const count = calculateRandomSize({ pageRows: store.state.browse.pageRows });
   const operation = store.beginOperation('search');
-  store.setSearchLoading('random', '');
+  store.setSearchLoading('random', text);
   viewerApi.random(count, operation.signal, {
-    filter: store.state.browse.filter
+    filter: store.state.browse.filter,
+    query: text
   })
-    .then(data => { if (operation.isCurrent()) store.commitSearch('random', '', data); })
+    .then(data => { if (operation.isCurrent()) store.commitSearch('random', text, data); })
     .catch(error => { if (operation.isCurrent() && error?.name !== 'AbortError') store.setSearchError(asError(error)); });
 }
 
@@ -881,7 +890,7 @@ async function refreshAfterReload() {
   if (context.mode === 'page') await loadPage(context.page);
   else if (context.kind === 'collection' && String(context.id) !== '0') await loadCollection(context.id, context.page || 0);
   else await loadRoot(context.page || 0);
-  if (search.mode === 'random') runRandom();
+  if (search.mode === 'random') runRandom(search.query || '');
   else if (search.mode === 'search' && search.query) runSearch(search.query, search.page);
   if (selectedWorkId) await openWork(selectedWorkId, selectedSetId, selectedMemberId);
 }
@@ -938,7 +947,7 @@ async function bootstrap() {
       const box = document.querySelector('#search-input');
       if (box) box.value = deep;
       runSearch(deep, 0);
-    } else if (saved.search?.mode === 'random') runRandom();
+    } else if (saved.search?.mode === 'random') runRandom(saved.search.query || '');
     else if (saved.search?.mode === 'search' && saved.search.query) runSearch(saved.search.query, saved.search.page || 0);
     if (saved.selectedWorkId) await openWork(saved.selectedWorkId, saved.activeSetId);
     store.finishRestore();

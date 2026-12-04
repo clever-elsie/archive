@@ -138,8 +138,8 @@ export const viewerApi = {
     })}`, { signal });
   },
 
-  random(count = 24, signal, { filter = 'all' } = {}) {
-    return request(`/random${queryString({ count, filter })}`, { signal });
+  random(count = 24, signal, { filter = 'all', query = '' } = {}) {
+    return request(`/random${queryString({ count, filter, query })}`, { signal });
   },
 
   getStatus(signal) {

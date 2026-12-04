@@ -262,13 +262,13 @@ function createCustomPlayer(member, media, {
 
   const actionRow = document.createElement('div');
   actionRow.className = 'media-control-row';
-  const play = createPlayerButton('再生', '再生', 'media-play-button');
+  const play = createPlayerButton('▶', '再生', 'media-play-button');
   const rewind = createPlayerButton('−10', '10秒戻る', 'media-skip-button');
   const forward = createPlayerButton('+10', '10秒進む', 'media-skip-button');
   const volumeControl = document.createElement('div');
   volumeControl.className = 'media-volume media-volume-control';
   const volumeControlId = `media-volume-popover-${++volumeControlSequence}`;
-  const volumeToggle = createPlayerButton('音量', '音量設定を表示', 'media-volume-toggle');
+  const volumeToggle = createPlayerButton('🔊 100%', '音量設定を表示', 'media-volume-toggle');
   volumeToggle.setAttribute('aria-haspopup', 'true');
   volumeToggle.setAttribute('aria-expanded', 'false');
   volumeToggle.setAttribute('aria-controls', volumeControlId);
@@ -348,7 +348,7 @@ function createCustomPlayer(member, media, {
     try { orientation.unlock(); } catch { /* orientation lock is optional */ }
   };
   if (kind === 'video') {
-    fullscreen = createPlayerButton('全画面', '全画面表示', 'media-fullscreen-button');
+    fullscreen = createPlayerButton('⇱', '全画面表示', 'media-fullscreen-button');
     actionRow.append(fullscreen);
   }
 
@@ -361,6 +361,22 @@ function createCustomPlayer(member, media, {
   if (amplifierUnavailable) status.textContent = 'この環境では100%以上の音量を利用できません。';
 
   let volumeOpen = false;
+  // ポップオーバーをabsoluteにすると、音声カード(.media-player-audio)や
+  // .main-media-containerのoverflow:hiddenで縦スライダーがクリップされ、
+  // 音量欄がつぶれる。fixedにしてトグルボタン実測で位置を決める。
+  const positionVolumePopover = () => {
+    if (!volumeOpen) return;
+    const margin = 8;
+    const toggleRect = volumeToggle.getBoundingClientRect();
+    const popRect = volumePopover.getBoundingClientRect();
+    let top = toggleRect.top - margin - popRect.height;
+    if (top < margin)
+      top = Math.max(margin, Math.min(toggleRect.bottom + margin, window.innerHeight - margin - popRect.height));
+    let left = toggleRect.right - popRect.width;
+    left = Math.max(margin, Math.min(left, window.innerWidth - margin - popRect.width));
+    volumePopover.style.top = `${Math.round(top)}px`;
+    volumePopover.style.left = `${Math.round(left)}px`;
+  };
   const setVolumeOpen = open => {
     volumeOpen = Boolean(open);
     volumeControl.classList.toggle('is-open', volumeOpen);
@@ -368,6 +384,14 @@ function createCustomPlayer(member, media, {
     volumeToggle.setAttribute('aria-expanded', String(volumeOpen));
     volumeToggle.setAttribute('aria-label', volumeOpen ? '音量設定を閉じる' : '音量設定を表示');
     volumeToggle.title = volumeOpen ? '音量設定を閉じる' : '音量設定を表示';
+    if (volumeOpen) {
+      positionVolumePopover();
+      window.addEventListener('resize', positionVolumePopover);
+      window.addEventListener('scroll', positionVolumePopover, true);
+    } else {
+      window.removeEventListener('resize', positionVolumePopover);
+      window.removeEventListener('scroll', positionVolumePopover, true);
+    }
   };
   const closeVolumeOnOutsidePointer = event => {
     if (volumeOpen && !volumeControl.contains(event.target)) setVolumeOpen(false);
@@ -417,7 +441,7 @@ function createCustomPlayer(member, media, {
   };
   const updatePlayButton = () => {
     const playing = !media.paused && !media.ended;
-    play.textContent = playing ? '一時停止' : '再生';
+    play.textContent = playing ? '⏸' : '▶';
     play.setAttribute('aria-label', playing ? '一時停止' : '再生');
     play.title = playing ? '一時停止' : '再生';
     player.classList.toggle('is-playing', playing);
@@ -429,12 +453,12 @@ function createCustomPlayer(member, media, {
     mute.title = muted ? 'ミュート解除' : 'ミュート';
     volumeInput.value = String(volumeValue);
     volumeValueLabel.textContent = `${Math.round(volumeValue * 100)}%`;
-    volumeToggle.textContent = `音量 ${Math.round(volumeValue * 100)}%`;
+    volumeToggle.textContent = `${muted ? '🔇' : '🔊'} ${Math.round(volumeValue * 100)}%`;
   };
   const updateFullscreenButton = () => {
     if (!fullscreen) return;
     const active = document.fullscreenElement === player;
-    fullscreen.textContent = active ? '全画面終了' : '全画面';
+    fullscreen.textContent = active ? '⇲' : '⇱';
     fullscreen.setAttribute('aria-label', active ? '全画面表示を終了' : '全画面表示');
     fullscreen.title = active ? '全画面表示を終了' : '全画面表示';
   };
@@ -467,15 +491,26 @@ function createCustomPlayer(member, media, {
     setVolumeOpen(!volumeOpen);
     showControls();
   });
-  rewind.addEventListener('click', () => {
-    media.currentTime = Math.max(0, (Number.isFinite(media.currentTime) ? media.currentTime : 0) - 10);
+  const seekBy = delta => {
+    const current = Number.isFinite(media.currentTime) ? media.currentTime : 0;
+    const next = current + delta;
+    media.currentTime = duration() > 0 ? Math.min(Math.max(0, next), duration()) : Math.max(0, next);
     updateTime();
+  };
+  const flashSeek = delta => {
+    if (!player.isConnected) return;
+    const flash = document.createElement('div');
+    flash.className = `media-seek-flash ${delta < 0 ? 'media-seek-flash-left' : 'media-seek-flash-right'}`;
+    flash.textContent = `${delta < 0 ? '−10秒' : '+10秒'}`;
+    player.append(flash);
+    flash.addEventListener('animationend', () => flash.remove(), { once: true });
+  };
+  rewind.addEventListener('click', () => {
+    seekBy(-10);
     showControls();
   });
   forward.addEventListener('click', () => {
-    const next = (Number.isFinite(media.currentTime) ? media.currentTime : 0) + 10;
-    media.currentTime = duration() > 0 ? Math.min(next, duration()) : next;
-    updateTime();
+    seekBy(10);
     showControls();
   });
   mute.addEventListener('click', () => {
@@ -543,9 +578,45 @@ function createCustomPlayer(member, media, {
     onEnded?.();
   });
   if (kind === 'video') {
+    // 全画面では単クリックでコントロールバーを表示/非表示、左右半分での
+    // ダブルクリック/ダブルタップで±10秒移動する。1回目を区別のため320ms
+    // 遅延させて実行し、連続タップ時はキャンセルしてseekへ切り替える。
+    let pendingTapTimer = null;
+    let lastTapTime = 0;
+    let lastTapSide = '';
+    player.clearPendingTap = () => {
+      if (pendingTapTimer !== null) {
+        window.clearTimeout(pendingTapTimer);
+        pendingTapTimer = null;
+      }
+    };
     media.addEventListener('click', () => {
-      if (document.fullscreenElement === player) toggleControls();
-      else togglePlayback();
+      if (document.fullscreenElement !== player) togglePlayback();
+    });
+    // 全画面ではplayer側で受ける。動画本体だけでなくレターボックスの
+    // 黒帯タップもコントロール表示/±10秒移動に含めるため、コントロールバー
+    // 内のクリックだけ除外する。
+    player.addEventListener('click', event => {
+      if (document.fullscreenElement !== player) return;
+      if (event.target.closest('.media-controls')) return;
+      const rect = player.getBoundingClientRect();
+      const side = event.clientX - rect.left < rect.width / 2 ? 'left' : 'right';
+      const now = Date.now();
+      if (pendingTapTimer !== null && side === lastTapSide && now - lastTapTime < 320) {
+        window.clearTimeout(pendingTapTimer);
+        pendingTapTimer = null;
+        seekBy(side === 'left' ? -10 : 10);
+        flashSeek(side === 'left' ? -10 : 10);
+        showControls();
+        return;
+      }
+      lastTapTime = now;
+      lastTapSide = side;
+      if (pendingTapTimer !== null) window.clearTimeout(pendingTapTimer);
+      pendingTapTimer = window.setTimeout(() => {
+        pendingTapTimer = null;
+        toggleControls();
+      }, 320);
     });
     fullscreen.addEventListener('click', async () => {
       try {
@@ -583,6 +654,8 @@ function createCustomPlayer(member, media, {
     if (fullscreenChangeHandler) document.removeEventListener('fullscreenchange', fullscreenChangeHandler);
     document.removeEventListener('pointerdown', closeVolumeOnOutsidePointer);
     document.removeEventListener('keydown', closeVolumeOnEscape);
+    setVolumeOpen(false);
+    player.clearPendingTap?.();
     unlockFullscreenOrientation();
     if (amplifier) {
       try { amplifier.source.disconnect(); } catch { /* already disconnected */ }

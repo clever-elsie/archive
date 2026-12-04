@@ -13,7 +13,7 @@
   line-height: 1.5;
 }
 
-* { box-sizing: border-box; }
+* { box-sizing: border-box; -webkit-tap-highlight-color: transparent; }
 /* 画像移動は旧viewerと同じく、個別に即時スクロールを指定する。 */
 html { scroll-behavior: auto; }
 body { margin: 0; min-width: 320px; background: var(--bg); color: var(--text); }
@@ -218,12 +218,12 @@ button { cursor: pointer; }
   color: var(--text); background: var(--raised); white-space: normal; overflow-wrap: anywhere; text-align: center;
 }
 .media-control-button:hover, .media-control-button:focus-visible { outline: none; border-color: var(--accent); background: #2b3b47; }
-.media-play-button { min-width: 4.5rem; border-color: var(--accent-strong); color: #06202d; background: var(--accent-strong); font-weight: 650; }
+.media-play-button { min-width: 2.9rem; border-color: var(--accent-strong); color: #06202d; background: var(--accent-strong); font-weight: 650; font-size: 1.05rem; }
 .media-volume-control { position: relative; display: inline-flex; min-width: 0; flex: 0 0 auto; }
-.media-volume-toggle { min-width: 5.5rem; }
+.media-volume-toggle { min-width: 4.5rem; white-space: nowrap; }
 .media-volume-control.is-open .media-volume-toggle { border-color: var(--accent); background: #2b3b47; }
 .media-volume-popover {
-  position: absolute; right: 0; bottom: calc(100% + .45rem); z-index: 4;
+  position: fixed; z-index: 40;
   display: grid; gap: .45rem; min-width: 8.5rem; padding: .55rem;
   border: 1px solid var(--border); border-radius: 8px; background: rgb(17 21 26 / 98%);
   box-shadow: 0 8px 22px rgb(0 0 0 / 38%);
@@ -243,13 +243,25 @@ button { cursor: pointer; }
 .media-player.is-error .media-status { color: var(--danger); }
 .media-player-video:fullscreen .media-control-row { flex-wrap: nowrap; }
 .media-player-video:fullscreen .media-control-button { white-space: nowrap; }
-.media-player-video:fullscreen .media-progress-row { flex: 1 1 8rem; order: 0; width: auto; }
+/* ±10秒は左右半分のダブルタップへ移すため、全画面バーからスキップボタンを省き
+   シークバーの幅を確保する。 */
+.media-player-video:fullscreen .media-skip-button { display: none; }
+.media-player-video:fullscreen .media-progress-row { flex: 1 1 10rem; order: 0; width: auto; }
+.media-seek-flash {
+  position: absolute; top: 50%; z-index: 3; transform: translateY(-50%);
+  padding: .3rem .7rem; border-radius: 999px; background: rgb(0 0 0 / 55%);
+  color: #fff; font-weight: 650; pointer-events: none; opacity: 0;
+  animation: media-seek-flash .75s ease forwards;
+}
+.media-seek-flash-left { left: 12%; }
+.media-seek-flash-right { right: 12%; }
+@keyframes media-seek-flash { 0% { opacity: 0; } 15% { opacity: 1; } 70% { opacity: 1; } 100% { opacity: 0; } }
 .media-player-video:fullscreen .media-status {
   position: absolute; right: 0; bottom: calc(100% + .35rem); max-width: 100%;
   padding: .2rem .45rem; border-radius: 4px; background: rgb(17 21 26 / 88%);
   overflow-wrap: anywhere;
 }
-.document-content { display: grid; gap: .8rem; place-items: center; padding: 2rem; text-align: center; }
+.document-content { display: grid; gap: .8rem; place-items: center; min-height: min(70vh, calc(100vh - 9rem)); padding: 2rem; text-align: center; }
 .text-content { width: min(100%, 80rem); max-height: 78vh; overflow: auto; margin: 0; padding: 1rem 1.2rem; background: #11171c; color: var(--text); overflow-wrap: anywhere; }
 .text-content p { margin: 0 0 1rem; white-space: normal; }
 .text-number-kanji { color: #9cdcfe; }
@@ -324,12 +336,14 @@ button { cursor: pointer; }
   .media-time { min-width: 5.7rem; font-size: .76rem; }
   .media-control-row { gap: .3rem; }
   .media-control-button { min-width: 2.9rem; padding-inline: .45rem; font-size: .82rem; }
-  .media-play-button { min-width: 4.2rem; }
-  .media-volume-toggle { min-width: 4.8rem; }
+  .media-play-button { min-width: 2.9rem; }
+  .media-play-button, .media-fullscreen-button { font-size: 1.05rem; }
+  .media-volume-toggle { min-width: 4.2rem; }
   .media-player-video:fullscreen .media-controls { right: .35rem; bottom: .35rem; left: .35rem; padding: .45rem; }
   .media-player-video:fullscreen .media-control-row { gap: .3rem; }
   .media-player-video:fullscreen .media-control-button { padding-inline: .4rem; font-size: .78rem; }
-  .media-player-video:fullscreen .media-play-button { min-width: 4rem; }
+  .media-player-video:fullscreen .media-play-button,
+  .media-player-video:fullscreen .media-fullscreen-button { min-width: 2.75rem; font-size: 1.05rem; }
   .media-player-video:fullscreen .media-progress-row { min-width: 5rem; gap: .3rem; }
   .media-player-video:fullscreen .media-time { min-width: 5.2rem; font-size: .7rem; }
 }
