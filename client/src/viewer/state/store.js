@@ -113,8 +113,10 @@ function writeSettings(state, pendingSelection = {}) {
       activeMemberId: state.activeMember?.id || pendingSelection.activeMemberId || null
     };
     window.sessionStorage.setItem(STORAGE_KEY, JSON.stringify(settings));
+    return settings;
   } catch {
     // Storage is an optional convenience. Private browsing and quota errors do not affect viewing.
+    return null;
   }
 }
 
@@ -156,7 +158,7 @@ export class ViewerStore {
 
   patch(changes) {
     this.state = { ...this.state, ...changes };
-    writeSettings(this.state, this.pendingSelection);
+    this.settings = writeSettings(this.state, this.pendingSelection) || this.settings;
     for (const listener of this.listeners) listener(this.state);
   }
 
@@ -198,19 +200,19 @@ export class ViewerStore {
   setVolume(volume) {
     const value = Math.min(MAX_VOLUME, Math.max(0, Number(volume) || 0));
     this.state = { ...this.state, ui: { ...this.state.ui, volume: value } };
-    writeSettings(this.state, this.pendingSelection);
+    this.settings = writeSettings(this.state, this.pendingSelection) || this.settings;
   }
 
   setPlaybackRate(rate) {
     const value = Number(rate);
     if (!PLAYBACK_RATES.includes(value)) return;
     this.state = { ...this.state, ui: { ...this.state.ui, playbackRate: value } };
-    writeSettings(this.state, this.pendingSelection);
+    this.settings = writeSettings(this.state, this.pendingSelection) || this.settings;
   }
 
   finishRestore() {
     this.pendingSelection = {};
-    writeSettings(this.state);
+    this.settings = writeSettings(this.state) || this.settings;
   }
 
   beginOperation(name) {

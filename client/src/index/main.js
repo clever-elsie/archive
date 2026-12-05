@@ -3,9 +3,10 @@ import {
 	login as authenticate,
 	logout as endSession,
 	requestJson,
+	isSafeReturnPath,
 	HttpError
-} from '../common/auth.js';
-import { startApprovalNotice } from '../common/approval-notice.js';
+} from '../common/auth.js?v=2026-12-05b';
+import { startApprovalNotice } from '../common/approval-notice.js?v=2026-12-05b';
 
 const RE_USERNAME = /^[A-Za-z0-9]{1,32}$/;
 const RE_PASSWORD = /^[A-Za-z0-9_-]{10,64}$/;
@@ -76,9 +77,7 @@ async function showMainContent(principal) {
 
 function safeReturnPath() {
 	const value = new URLSearchParams(window.location.search).get('return');
-	return value && value.startsWith('/') && !value.startsWith('//')
-		? value
-		: '/';
+	return isSafeReturnPath(value) ? value : '/';
 }
 
 function continueAfterLogin() {

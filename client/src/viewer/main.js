@@ -1,9 +1,9 @@
-import { viewerApi, ApiError } from './api/client.js';
-import { ViewerStore, normalizePageRows } from './state/store.js';
-import { createRenderer } from './view/render.js';
-import { calculateContentListSize, calculateListSize, calculateRandomSize, getViewportLayoutKey } from './view/viewport.js';
-import { requireAuthentication, logout as endSession } from '../common/auth.js';
-import { startApprovalNotice } from '../common/approval-notice.js';
+import { viewerApi, ApiError } from './api/client.js?v=2026-12-05b';
+import { ViewerStore, normalizePageRows } from './state/store.js?v=2026-12-05b';
+import { createRenderer } from './view/render.js?v=2026-12-05b';
+import { calculateContentListSize, calculateListSize, calculateRandomSize, getViewportLayoutKey } from './view/viewport.js?v=2026-12-05b';
+import { requireAuthentication, logout as endSession } from '../common/auth.js?v=2026-12-05b';
+import { startApprovalNotice } from '../common/approval-notice.js?v=2026-12-05b';
 
 const store = new ViewerStore();
 const renderer = createRenderer(document, {
@@ -739,6 +739,13 @@ async function openMember(memberOrId) {
   if (member.kind !== 'member') return;
 
   const activeSetMatches = String(store.state.activeSet?.id || '') === String(member.parent_id || '');
+  // window.openはユーザー操作の同期コールでしか確実に開かない。document Memberは
+  // 非一致経路のSet/Work解決awaitより先に新タブを開き、ポップアップブロック
+  // （Safari系等）でも開けなくなる問題を防ぐ。開けなかった場合は
+  // document-contentボックスの「新しいタブで開く」リンクがフォールバックになる。
+  if (member.media_type === 'document') {
+    try { window.open(viewerApi.contentUrl(member.id), '_blank', 'noopener,noreferrer'); } catch { /* fallback remains */ }
+  }
   if (!activeSetMatches) {
     const operation = store.beginOperation('memberResolve');
     try {
@@ -746,9 +753,6 @@ async function openMember(memberOrId) {
       const work = await viewerApi.getEntry(set.parent_id, operation.signal, { includeHidden: includeHidden() });
       if (!operation.isCurrent()) return;
       await openWork(work.id, set.id, member.id);
-      if (member.media_type === 'document') {
-        try { window.open(viewerApi.contentUrl(member.id), '_blank', 'noopener,noreferrer'); } catch { /* fallback remains */ }
-      }
     } catch (error) {
       handleError(error, operation);
     }
@@ -756,9 +760,6 @@ async function openMember(memberOrId) {
   }
 
   store.selectMember(member);
-  if (member.media_type === 'document') {
-    try { window.open(viewerApi.contentUrl(member.id), '_blank', 'noopener,noreferrer'); } catch { /* fallback remains */ }
-  }
   if (member.media_type === 'image') scrollToImageMember(member.id);
   loadMemberContent(member);
 }

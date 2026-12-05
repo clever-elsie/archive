@@ -30,18 +30,32 @@ export function getCsrfToken() {
 	return readCookie('csrf_token');
 }
 
+// リダイレクト先として安全な相対パスか。ブラウザは special scheme で
+// バックスラッシュを '/' に正規化するため、'/\example.com' のような値は
+// '//...' 判定を通過しても外部サイトへ遷移してしまう。
+export function isSafeReturnPath(value) {
+	return typeof value === 'string'
+		&& value.startsWith('/')
+		&& !value.startsWith('//')
+		&& !value.includes('\\');
+}
+
 export function currentReturnPath() {
 	const path = `${window.location.pathname}${window.location.search}${window.location.hash}`;
-	return path.startsWith('/') && !path.startsWith('//') ? path : '/';
+	return isSafeReturnPath(path) ? path : '/';
 }
 
 export function redirectToLogin(returnPath = currentReturnPath()) {
 	if (redirecting || window.location.pathname === LOGIN_PAGE) return;
 	redirecting = true;
-	const query = returnPath && returnPath !== LOGIN_PAGE
-		? `?return=${encodeURIComponent(returnPath)}`
+	const safePath = isSafeReturnPath(returnPath) ? returnPath : '';
+	const query = safePath && safePath !== LOGIN_PAGE
+		? `?return=${encodeURIComponent(safePath)}`
 		: '';
 	window.location.assign(`${LOGIN_PAGE}${query}`);
+	// 遷移が実行されないまま（ユーザーが戻った等）の場合は、一定時間後に
+	// 再リダイレクトできるようフラグを戻す。
+	window.setTimeout(() => { redirecting = false; }, 2000);
 }
 
 async function ensureCsrfToken() {

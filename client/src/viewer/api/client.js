@@ -2,7 +2,7 @@ import {
   authenticatedFetch,
   parseJson as parseAuthJson,
   HttpError
-} from '../../common/auth.js';
+} from '../../common/auth.js?v=2026-12-05b';
 
 const API_ROOT = '/req/viewer';
 

@@ -431,12 +431,15 @@ function createCustomPlayer(member, media, {
   };
 
   const duration = () => Number.isFinite(media.duration) && media.duration > 0 ? media.duration : 0;
+  let scrubbing = false;
   const updateTime = () => {
     const total = duration();
     const current = Number.isFinite(media.currentTime) ? Math.max(0, media.currentTime) : 0;
     progress.max = String(total);
     progress.disabled = total <= 0;
-    progress.value = String(total > 0 ? Math.min(current, total) : 0);
+    // ドラッグ中はユーザーが操作中の値を上書きしない。遅いメディアだと
+    // timeupdateが古いcurrentTimeでバーを逆戻りさせるため。
+    if (!scrubbing) progress.value = String(total > 0 ? Math.min(current, total) : 0);
     time.textContent = `${formatTime(current)} / ${formatTime(total)}`;
   };
   const updatePlayButton = () => {
@@ -542,11 +545,14 @@ function createCustomPlayer(member, media, {
     showControls();
   });
   progress.addEventListener('input', event => {
+    scrubbing = true;
     if (duration() <= 0) return;
     media.currentTime = Number(event.target.value);
     updateTime();
     showControls();
   });
+  // pointerの解放・キー操作の確定でドラッグ終了。離した位置を正式な現在値とする。
+  progress.addEventListener('change', () => { scrubbing = false; });
   controls.addEventListener('pointerdown', () => showControls());
   controls.addEventListener('pointerup', () => showControls());
   controls.addEventListener('pointercancel', () => showControls());

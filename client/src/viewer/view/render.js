@@ -1,5 +1,5 @@
-import { displayName, groupLabel, mediaLabel } from './ordering.js';
-import { contentUrl, createMediaElement, isTextMember } from './media.js';
+import { displayName, groupLabel, mediaLabel } from './ordering.js?v=2026-12-05b';
+import { contentUrl, createMediaElement, isTextMember } from './media.js?v=2026-12-05b';
 
 const paginationNodesByContainer = new WeakMap();
 

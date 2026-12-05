@@ -98,7 +98,12 @@ void AuthMiddleware::before_handle(
     crow::request& req,
     crow::response& res,
     context& ctx) {
-  const std::string path = req.url;
+  // req.urlはクエリ文字列を含むため、公開エンドポイントの比較にはパス部分だけを使う。
+  // クエリ付きのままだと /req/auth/check?t=1 のように公開端点が認証必須側に
+  // 落ち401になる。
+  std::string path(req.url);
+  if (const auto delimiter = path.find_first_of("?#"); delimiter != std::string::npos)
+    path.resize(delimiter);
   if (req.method == crow::HTTPMethod::OPTIONS) {
     res.code = 204;
     res.end();
